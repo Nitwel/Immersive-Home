@@ -50,7 +50,7 @@ The Immersive Home app works with Home Assistant on its own. The optional integr
 - **Room sensor:** every headset gets a **Room** sensor with the name of the room it is in, for automations based on where you are in your home.
 - **Floor plan cards:** when you save rooms, doors or placed devices in the app, the floor plan is sent to Home Assistant. Two cards show it with the live state of your devices, a 2D floor plan (`custom:immersive-home-floor-plan-card`) and a 3D dollhouse (`custom:immersive-home-floor-plan-3d-card`). They load automatically, add them from the card picker in the dashboard editor. Both have a visual editor.
 
-All options and details: [docs.immersive-home.org/vendor-integration/home-assistant](https://docs.immersive-home.org/vendor-integration/home-assistant)
+All options and details: [docs.immersive-home.org/vendor-integration/home-assistant](https://docs.immersive-home.org/vendor-integration/home-assistant.html)
 
 
 ## Features
