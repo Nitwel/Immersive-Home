@@ -18,8 +18,10 @@ extends Object
 ##   heading: float, compass bearing in degrees (clockwise from north) the -Z axis points to
 ##   rooms: [{name, height, polygon: [[x, z], ...]}]
 ##   doors: [{id, rooms: [room1, room2], room1: [[x, y, z], [x, y, z]], room2: [[x, y, z], [x, y, z]]}]
-##   entities: [{id, room, interface, position: [x, y, z], rotation: [x, y, z], scale}]
+##   entities: [{id, room, interface, position: [x, y, z], rotation: [x, y, z], scale, children?}]
 ##     rotation is an Euler rotation in YXZ order, so rotation[1] is the yaw.
+##     Device cards (id "device_card.<device id>") show several entities of one device
+##     at their position: children lists their entity ids, the device's main entity first.
 
 const VERSION = 1
 
@@ -78,14 +80,20 @@ static func build(state) -> Dictionary:
 	for entity in state.entities:
 		var rotation: Vector3 = (to_house.basis * Basis.from_euler(entity.rotation)).get_euler()
 
-		entities.append({
+		var data = {
 			"id": str(entity.id),
 			"room": str(entity.room),
 			"interface": entity.get("interface"),
 			"position": _point(to_house * entity.position),
 			"rotation": _point(rotation),
 			"scale": _round(float(entity.get("scale", 1.0))),
-		})
+		}
+
+		var options = entity.get("options")
+		if typeof(options) == TYPE_DICTIONARY && options.has("children"):
+			data["children"] = _child_ids(options["children"])
+
+		entities.append(data)
 
 	return {
 		"version": VERSION,
@@ -104,6 +112,16 @@ static func _get_heading(state, frame: Transform3D) -> float:
 	var turn := rad_to_deg(Vector3.FORWARD.signed_angle_to(forward, Vector3.UP))
 
 	return fposmod(float(state.map_heading) - turn, 360.0)
+
+## The entity ids of a device card's children (see device_card.gd), in its order.
+static func _child_ids(children) -> Array:
+	var ids = []
+	if typeof(children) != TYPE_ARRAY:
+		return ids
+	for child in children:
+		if typeof(child) == TYPE_DICTIONARY && child.has("id"):
+			ids.append(str(child["id"]))
+	return ids
 
 static func _point(value: Vector3) -> Array:
 	return [_round(value.x), _round(value.y), _round(value.z)]
