@@ -22,6 +22,10 @@ signal on_connect()
 ## Emitted when the connection to the home automation system is lost
 signal on_disconnect()
 
+## Emitted when the Immersive Home integration is ready after connecting: its
+## subscriptions (floor plan, tracked devices) can be used.
+signal on_integration_ready()
+
 ## The current home automation system adapter
 var api: Node
 ## Type of the current adapter, a key of [member apis]
@@ -142,6 +146,17 @@ func _on_disconnect():
 func _on_integration_ready():
 	if api.has_method("subscribe_floor_plan"):
 		house_sync.start(api)
+	on_integration_ready.emit()
+
+## Calls [param callback] with where the tracked phones and watches are, as the
+## integration locates them (custom_components/immersive_home/tracking.py), now and on
+## every change: {targets: {device id: {name, position: [x, z], radius, room, rooms}},
+## updated_at}, positions in the floor plan's house frame. Returns a function that
+## ends the subscription, or null when the adapter has no integration.
+func subscribe_tracking(callback: Callable):
+	if has_integration() == false||api.has_method("subscribe_tracking") == false:
+		return null
+	return api.subscribe_tracking(callback)
 
 ## Returns true if the adapter is connected to the home automation system
 func has_connected():

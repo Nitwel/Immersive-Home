@@ -124,6 +124,104 @@ const planPlacements = (plan) =>
     return cardChildren(entity).map((child) => ({ id: child, position: entity.position, room: entity.room, card: index }));
   });
 
+// Colors of the tracked devices, the same as the headset's (tracked_markers.gd).
+const TRACKED_COLORS = ["#59bfff", "#ff8c59", "#99e666", "#f273cc", "#ffd94d", "#a68cff"];
+// People an mmWave sensor sees that no tracked device matches
+const ANONYMOUS_COLOR = "#a6a6a6";
+
+/** A device's color, the same on every card and every reload. */
+const trackedColor = (id) => {
+  let hash = 0;
+  for (const char of String(id)) hash = (hash * 31 + char.codePointAt(0)) | 0;
+  return TRACKED_COLORS[Math.abs(hash) % TRACKED_COLORS.length];
+};
+
+// Height the tracked devices are drawn at in 3D, meters: carried in a pocket or on a wrist.
+const TRACKED_HEIGHT = 1.2;
+
+/**
+ * The debug view's panel: what the tracking found, as a checklist, then what each
+ * sensor reads and where each device is, live. `data` is Tracking.debug_data.
+ */
+const debugPanelHtml = (data) => {
+  if (!data) return `<div class="debug-title">Tracking debug</div><div class="debug-note">Loading…</div>`;
+  if (data.error) return `<div class="debug-title">Tracking debug</div><div class="debug-note">${escapeHtml(data.error)}</div>`;
+
+  const setup = data.setup || {};
+  const item = (state, text) => `<li class="${state}"><span class="mark">${{ ok: "✓", warn: "⚠", bad: "✗" }[state]}</span><span>${text}</span></li>`;
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const names = (list) => list.map((name) => `<b>${escapeHtml(name)}</b>`).join(", ");
+  const checks = [];
+
+  checks.push(setup.floor_plan
+    ? item(setup.rooms ? "ok" : "bad", `Floor plan: ${count(setup.rooms, "room", "rooms")}, ${count(setup.doors, "door", "doors")}`)
+    : item("bad", "No floor plan yet: set up the rooms in the headset while it's connected"));
+  checks.push(item(setup.scanners ? "ok" : setup.mmwave ? "warn" : "bad",
+    `${count(setup.scanners || 0, "Bermuda scanner", "Bermuda scanners")} placed`));
+  if (setup.disabled_distance_sensors) {
+    checks.push(item("warn", `${count(setup.disabled_distance_sensors, `of Bermuda's "Distance to …" sensors is`, `of Bermuda's "Distance to …" sensors are`)} disabled: enable the ones of the devices to track`));
+  }
+  for (const scanner of setup.unplaced_scanners || []) {
+    checks.push(item("warn", scanner.reason === "no device"
+      ? `Bermuda measures to <b>${escapeHtml(scanner.name)}</b>, but no device has that name: renamed after Bermuda created its sensors?`
+      : `<b>${escapeHtml(scanner.name)}</b> isn't placed in the house`));
+  }
+  checks.push(item(setup.tracked?.length ? "ok" : "bad",
+    setup.tracked?.length ? `Tracked devices: ${names(setup.tracked)}` : "No tracked devices: no placed scanner has Bermuda distance sensors"));
+  checks.push(item("ok", `${count(setup.mmwave || 0, "mmWave sensor", "mmWave sensors")} placed`));
+  if (setup.attenuation) checks.push(item("ok", `Bermuda attenuation: ${setup.attenuation}`));
+
+  const scanners = data.scanners || [];
+  const targets = Object.entries(data.targets || {});
+  const targetNames = new Map(targets.map(([id, t]) => [id, t.name]));
+  const readingIds = [...new Set(scanners.flatMap((s) => Object.keys(s.readings || {})))];
+  for (const id of readingIds) if (!targetNames.has(id)) targetNames.set(id, id);
+
+  const distance = (value) => (value === null || value === undefined ? `<span class="muted">not heard</span>` : `${Number(value).toFixed(1)} m`);
+  const scannerTable = scanners.length
+    ? `<table><tr><th>Scanner</th>${readingIds.map((id) => `<th>${escapeHtml(targetNames.get(id))}</th>`).join("")}</tr>
+        ${scanners.map((s) => `<tr><td>${escapeHtml(s.name)}</td>${readingIds.map((id) => `<td>${id in (s.readings || {}) ? distance(s.readings[id]) : `<span class="muted">–</span>`}</td>`).join("")}</tr>`).join("")}
+      </table>`
+    : "";
+
+  const states = { empty: "nobody", sensing: "someone", unknown: "no reading" };
+  const mmwaveTable = (data.mmwave || []).length
+    ? `<table><tr><th>mmWave sensor</th><th>Kind</th><th>Senses</th><th>Mounted</th></tr>
+        ${data.mmwave.map((s) => `<tr><td>${escapeHtml(s.name)}</td><td>${s.kind === "targets" ? "tracks people" : "presence"}</td>
+          <td>${states[s.state] || s.state}${s.detections?.length ? ` (${s.detections.length})` : ""}</td>
+          <td>${s.facing ? "on a wall" : s.kind === "targets" ? `<span class="warn">on the ceiling: can't place its points</span>` : "on the ceiling"}</td></tr>`).join("")}
+      </table>`
+    : "";
+
+  const estimates = data.estimates || {};
+  const published = data.published || {};
+  const devices = Object.keys(estimates).filter((id) => estimates[id].kind !== "mmwave");
+  const deviceTable = devices.length
+    ? `<table><tr><th>Device</th><th>Room</th><th>Unsure by</th><th>mmWave</th><th>Shown</th></tr>
+        ${devices.map((id) => {
+          const e = estimates[id];
+          const shown = published[id];
+          const moved = shown ? Math.hypot(shown.position[0] - e.position[0], shown.position[1] - e.position[1]) : null;
+          return `<tr><td><span class="swatch" style="background:${trackedColor(id)}"></span>${escapeHtml(e.name || id)}</td>
+            <td>${escapeHtml(e.room || "–")} ${Math.round((e.rooms?.[e.room] || 0) * 100)}%</td>
+            <td>${Number(e.radius).toFixed(1)} m</td>
+            <td>${data.targets?.[id]?.matched ? "seen" : `<span class="muted">–</span>`}</td>
+            <td>${moved === null ? `<span class="muted">not yet</span>` : moved < 0.05 ? "here" : `${moved.toFixed(1)} m behind`}</td></tr>`;
+        }).join("")}
+      </table>`
+    : "";
+  const someone = Object.values(estimates).filter((e) => e.kind === "mmwave").length;
+
+  const time = data.updated_at ? new Date(data.updated_at).toLocaleTimeString() : null;
+  return `
+    <div class="debug-title">Tracking debug</div>
+    <ul class="debug-checks">${checks.join("")}</ul>
+    ${scannerTable}${mmwaveTable}${deviceTable}
+    ${someone ? `<div class="debug-note">${someone} ${someone === 1 ? "person" : "people"} seen by mmWave sensors without a tracked device</div>` : ""}
+    <div class="debug-note">${time ? `Updated ${escapeHtml(time)}, every second` : "No update yet: nothing to track"}.
+      ${data.scanners ? "On the 2D card: squares are scanners with a circle per device at the distance Bermuda reports, small dots each device's guesses, the hollow ring its newest estimate." : ""}</div>`;
+};
+
 const escapeHtml = (text) =>
   String(text).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -413,6 +511,14 @@ class FloorPlanCardBase extends HTMLElement {
     this._markers = []; // {entityId, element, icon, value, stateObj}
     this._roomLabels = new Map(); // room name -> label element
     this._container = null;
+    // Where the tracked phones and watches are, located by the integration (tracking.py):
+    // device id -> {name, position: [x, z], radius, room, rooms}
+    this._tracked = {};
+    this._trackingUnsub = null;
+    this._trackedLabels = new Map(); // device id -> label element
+    // The debug view of the tracking (config debug: true), see Tracking.debug_data
+    this._debugData = null;
+    this._debugUnsub = null;
   }
 
   static getStubConfig() {
@@ -429,22 +535,61 @@ class FloorPlanCardBase extends HTMLElement {
     this._config = { ...config };
     this._overlay = OVERLAYS[config.overlay] ? config.overlay : null;
     this._render();
+    this._syncDebug();
   }
 
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
-    if (first) this._subscribe();
+    if (first) {
+      this._subscribe();
+      this._syncDebug();
+    }
     this._updateStates();
   }
 
   connectedCallback() {
     this._subscribe();
+    this._syncDebug();
   }
 
   disconnectedCallback() {
     this._unsubscribe();
+    this._syncDebug();
   }
+
+  /** Subscribes to the tracking's debug data while the debug view is on and shown. */
+  _syncDebug() {
+    const wanted = Boolean(this._config.debug) && Boolean(this._hass) && this.isConnected;
+    if (wanted && !this._debugUnsub) {
+      this._debugUnsub = this._hass.connection.subscribeMessage(
+        (data) => {
+          this._debugData = data;
+          this._debugChanged();
+        },
+        { type: "immersive_home/tracking/debug" },
+      );
+      this._debugUnsub.catch(() => {
+        this._debugUnsub = null;
+        this._debugData = { error: "The Immersive Home integration needs to be updated for the debug view." };
+        this._debugChanged();
+      });
+    } else if (!wanted && this._debugUnsub) {
+      this._debugUnsub.then((unsub) => unsub()).catch(() => {});
+      this._debugUnsub = null;
+      this._debugData = null;
+    }
+  }
+
+  /** The debug data changed: the panel below the plan, and what the card draws. */
+  _debugChanged() {
+    const panel = this.shadowRoot.querySelector(".debug-panel");
+    if (panel) panel.innerHTML = debugPanelHtml(this._debugData);
+    this._drawDebug();
+  }
+
+  /** Draws the debug data on the plan, implemented by the cards. */
+  _drawDebug() {}
 
   getCardSize() {
     return 6;
@@ -474,13 +619,87 @@ class FloorPlanCardBase extends HTMLElement {
           : `Could not load the floor plan: ${(err && (err.message || err.code)) || err}`;
       this._render();
     });
+
+    this._trackingUnsub = this._hass.connection.subscribeMessage(
+      (data) => {
+        this._tracked = (data && data.targets) || {};
+        this._trackedChanged();
+      },
+      { type: "immersive_home/tracking/subscribe" },
+    );
+    // Older integrations don't locate devices: there is just nothing to show.
+    this._trackingUnsub.catch(() => {
+      this._trackingUnsub = null;
+    });
   }
 
   _unsubscribe() {
+    if (this._trackingUnsub) {
+      this._trackingUnsub.then((unsub) => unsub()).catch(() => {});
+      this._trackingUnsub = null;
+    }
     if (!this._unsub) return;
     this._unsub.then((unsub) => unsub()).catch(() => {});
     this._unsub = null;
   }
+
+  /**
+   * The tracked devices to draw: [{id, name, x, z, radius, room, share, color}], in the
+   * floor plan's coordinates; share null for people an mmWave sensor sees, who are
+   * shown without a tracked device. None when the card hides them.
+   */
+  _trackedTargets() {
+    if (this._config.show_tracked === false) return [];
+    return Object.entries(this._tracked || {}).flatMap(([id, target]) => {
+      const position = target?.position;
+      if (!Array.isArray(position) || position.length !== 2) return [];
+      const [x, z] = position.map(Number);
+      if (!Number.isFinite(x) || !Number.isFinite(z)) return [];
+      const anonymous = target.kind === "mmwave";
+      const room = String(target.room || "");
+      return [{
+        id,
+        name: String(target.name || (anonymous ? "Someone" : id)),
+        x,
+        z,
+        radius: clamp(Number(target.radius) || 0.5, anonymous ? 0.2 : 0.3, 3),
+        room,
+        share: anonymous ? null : Number(target.rooms?.[room]) || 0,
+        color: anonymous ? ANONYMOUS_COLOR : trackedColor(id),
+      }];
+    });
+  }
+
+  /**
+   * The labels of `targets` (from _trackedTargets), kept between updates so they can
+   * glide; the labels of devices that are gone are removed. The cards place them.
+   */
+  _syncTrackedLabels(targets) {
+    if (!this._container) return;
+    const shown = new Set();
+    for (const target of targets) {
+      shown.add(target.id);
+      let label = this._trackedLabels.get(target.id);
+      if (!label) {
+        label = document.createElement("div");
+        label.className = "tracked-label";
+        this._container.appendChild(label);
+        this._trackedLabels.set(target.id, label);
+      }
+      label.style.setProperty("--tracked-color", target.color);
+      const share = target.share === null ? "" : ` ${Math.round(target.share * 100)}%`;
+      const room = target.room ? `<span class="room">${escapeHtml(target.room)}${share}</span>` : "";
+      label.innerHTML = `<span class="name">${escapeHtml(target.name)}</span>${room}`;
+    }
+    for (const [id, label] of this._trackedLabels) {
+      if (shown.has(id)) continue;
+      label.remove();
+      this._trackedLabels.delete(id);
+    }
+  }
+
+  /** Where the tracked devices are changed, implemented by the cards. */
+  _trackedChanged() {}
 
   /** Room names a headset is in, from the room sensors of the integration. */
   _headsetRooms() {
@@ -502,6 +721,7 @@ class FloorPlanCardBase extends HTMLElement {
 
     this._markers = [];
     this._roomLabels = new Map();
+    this._trackedLabels = new Map();
     this._container = null;
     this._leaders = null;
     this._headsetKey = null;
@@ -529,10 +749,11 @@ class FloorPlanCardBase extends HTMLElement {
       body = `<div class="plan"></div><div class="overlay-bar" hidden></div>`;
     }
 
+    const debug = this._config.debug ? `<div class="debug-panel">${debugPanelHtml(this._debugData)}</div>` : "";
     root.innerHTML = `
       <style>${BASE_STYLES}${this.constructor.styles || ""}</style>
       <ha-card ${title ? `header="${escapeHtml(title)}"` : ""}>
-        <div class="content">${body}</div>
+        <div class="content">${body}${debug}</div>
       </ha-card>`;
 
     if (plan && plan.rooms && plan.rooms.length > 0 && !this._error) {
@@ -540,6 +761,8 @@ class FloorPlanCardBase extends HTMLElement {
       this._overlayBar = root.querySelector(".overlay-bar");
       this._renderPlan(this._container, plan);
       this._updateStates(true);
+      this._trackedChanged();
+      this._drawDebug();
 
       // Marker spacing is in pixels, it is redone when the card changes size.
       if (window.ResizeObserver) {
@@ -1230,10 +1453,15 @@ class FloorPlanCard extends FloorPlanCardBase {
         ${doors
           .map(([a, b]) => `<line class="door" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"></line>`)
           .join("")}
+        <g class="debug" transform="rotate(${angle})"></g>
+        <g class="tracked" transform="rotate(${angle})"></g>
       </svg>
       <svg class="leaders" aria-hidden="true"></svg>
       ${this._config.show_compass !== false ? compassHtml(north) : ""}`;
     this._leaders = container.querySelector(".leaders");
+    this._trackedLayer = container.querySelector(".tracked");
+    this._debugLayer = container.querySelector(".debug");
+    this._trackedView = { angle, minX, minY, width, height };
 
     if (this._config.show_room_names !== false) {
       const markerPoints = entities.map((e) => e.point);
@@ -1260,6 +1488,137 @@ class FloorPlanCard extends FloorPlanCardBase {
   _overlayChanged() {
     const layer = this._container?.querySelector(".heat");
     if (layer) layer.innerHTML = this._overlaySvg();
+  }
+
+  /**
+   * A dot per tracked device with a circle as wide as the position is unsure, drawn
+   * in floor coordinates in the rotated layer. The elements are kept, so CSS moves
+   * them smoothly to each new position.
+   */
+  _trackedChanged() {
+    const layer = this._trackedLayer;
+    if (!layer || !this._container?.contains(layer)) return;
+
+    const targets = this._trackedTargets();
+    const devices = new Map([...layer.children].map((g) => [g.dataset.target, g]));
+
+    for (const target of targets) {
+      let device = devices.get(target.id);
+      devices.delete(target.id);
+      if (!device) {
+        device = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        device.classList.add("tracked-device");
+        device.dataset.target = target.id;
+        device.innerHTML = `<circle class="tracked-area" r="1"></circle><circle class="tracked-dot" r="0.16"></circle>`;
+        layer.appendChild(device);
+      }
+      device.style.setProperty("--tracked-color", target.color);
+      // In SVG, CSS lengths in px are user units: meters here.
+      device.style.transform = `translate(${target.x.toFixed(3)}px, ${target.z.toFixed(3)}px)`;
+      device.querySelector(".tracked-area").style.transform = `scale(${target.radius.toFixed(3)})`;
+    }
+    for (const device of devices.values()) device.remove();
+
+    this._syncTrackedLabels(targets);
+    const { angle, minX, minY, width, height } = this._trackedView;
+    for (const target of targets) {
+      const [x, y] = rotate([target.x, target.z], angle);
+      const label = this._trackedLabels.get(target.id);
+      label.style.left = `${(((x - minX) / width) * 100).toFixed(3)}%`;
+      label.style.top = `${(((y - minY) / height) * 100).toFixed(3)}%`;
+    }
+  }
+
+  /**
+   * The debug view on the plan, in floor coordinates in the rotated layer: mmWave
+   * coverage and what the sensors see, each scanner with a circle per device at the
+   * distance Bermuda reports, each device's particles and newest estimate.
+   */
+  _drawDebug() {
+    const layer = this._debugLayer;
+    if (!layer || !this._container?.contains(layer)) return;
+    const data = this._config.debug ? this._debugData : null;
+    if (!data || data.error) {
+      layer.innerHTML = "";
+      return;
+    }
+
+    const { angle } = this._trackedView;
+    const f = (n) => Number(n).toFixed(3);
+    const rooms = this._plan?.rooms || [];
+    const corners = rooms.flatMap((room) => room.polygon);
+    const margin = 0.6;
+    const [minX, maxX] = [Math.min(...corners.map((p) => p[0])) - margin, Math.max(...corners.map((p) => p[0])) + margin];
+    const [minZ, maxZ] = [Math.min(...corners.map((p) => p[1])) - margin, Math.max(...corners.map((p) => p[1])) + margin];
+
+    // The sensors don't see through walls: their areas are cut to the rooms. Nothing
+    // is drawn beyond the plan, the distance circles would reach over the card.
+    const id = Math.random().toString(36).slice(2, 8);
+    const clip = `debug-rooms-${id}`;
+    const parts = [
+      `<clipPath id="${clip}">${rooms.map((room) => `<polygon points="${svgPoints(room.polygon)}"></polygon>`).join("")}</clipPath>`,
+      `<clipPath id="debug-bounds-${id}"><rect x="${f(minX)}" y="${f(minZ)}" width="${f(maxX - minX)}" height="${f(maxZ - minZ)}"></rect></clipPath>`,
+      `<g clip-path="url(#debug-bounds-${id})">`,
+    ];
+
+    for (const sensor of data.mmwave || []) {
+      const [x, , z] = sensor.position;
+      const state = `debug-area ${sensor.state}" clip-path="url(#${clip})`;
+      if (sensor.facing) {
+        // The cone, its arc drawn as a polyline
+        const start = Math.atan2(sensor.facing[1], sensor.facing[0]) - sensor.half_angle * DEG;
+        const points = [[x, z]];
+        for (let i = 0; i <= 16; i++) {
+          const a = start + (2 * sensor.half_angle * DEG * i) / 16;
+          points.push([x + Math.cos(a) * sensor.reach, z + Math.sin(a) * sensor.reach]);
+        }
+        parts.push(`<polygon class="${state}" points="${svgPoints(points)}"></polygon>`);
+      } else {
+        parts.push(`<circle class="${state}" cx="${f(x)}" cy="${f(z)}" r="${f(sensor.reach)}"></circle>`);
+      }
+      parts.push(`<circle class="debug-mmwave" cx="${f(x)}" cy="${f(z)}" r="0.12"></circle>`);
+      for (const [dx, dz] of sensor.detections || []) {
+        parts.push(`<path class="debug-seen" d="M${f(dx - 0.15)} ${f(dz - 0.15)}L${f(dx + 0.15)} ${f(dz + 0.15)}M${f(dx - 0.15)} ${f(dz + 0.15)}L${f(dx + 0.15)} ${f(dz - 0.15)}"></path>`);
+      }
+    }
+
+    const estimates = data.estimates || {};
+    for (const scanner of data.scanners || []) {
+      const [x, y, z] = scanner.position;
+      // Bermuda's distance is in 3D, the device is carried at about 1 m.
+      const height = y - 1.0;
+      for (const [target, distance] of Object.entries(scanner.readings || {})) {
+        if (distance === null || distance === undefined) continue;
+        const radius = Math.sqrt(Math.max(distance * distance - height * height, 0.01));
+        parts.push(`<circle class="debug-distance" style="--tracked-color:${trackedColor(target)}" cx="${f(x)}" cy="${f(z)}" r="${f(radius)}"></circle>`);
+      }
+      parts.push(`<rect class="debug-scanner" x="${f(x - 0.13)}" y="${f(z - 0.13)}" width="0.26" height="0.26"></rect>`);
+    }
+
+    for (const [target, debug] of Object.entries(data.targets || {})) {
+      const color = trackedColor(target);
+      for (const [px, pz] of debug.particles || []) {
+        parts.push(`<circle class="debug-particle" style="--tracked-color:${color}" cx="${f(px)}" cy="${f(pz)}" r="0.05"></circle>`);
+      }
+      const estimate = estimates[target];
+      if (estimate) {
+        const [ex, ez] = estimate.position;
+        parts.push(`<circle class="debug-estimate" style="--tracked-color:${color}" cx="${f(ex)}" cy="${f(ez)}" r="0.22"></circle>`);
+        if (debug.matched) {
+          parts.push(`<line class="debug-match" style="--tracked-color:${color}" x1="${f(debug.matched[0])}" y1="${f(debug.matched[1])}" x2="${f(ex)}" y2="${f(ez)}"></line>`);
+        }
+      }
+    }
+
+    parts.push("</g>");
+
+    // Names upright, whatever the plan's rotation, and not cut off at the plan's edge
+    for (const sensor of [...(data.scanners || []), ...(data.mmwave || [])]) {
+      const [x, , z] = sensor.position;
+      parts.push(`<text class="debug-name" transform="translate(${f(x)} ${f(z)}) rotate(${-angle}) translate(0 -0.22)">${escapeHtml(sensor.name)}</text>`);
+    }
+
+    layer.innerHTML = parts.join("");
   }
 
   _applyHeadsets(rooms) {
@@ -1733,6 +2092,13 @@ class FloorPlan3DCard extends FloorPlanCardBase {
     this._draw();
   }
 
+  /** The tracked devices are drawn with the rest of the view, see _draw. */
+  _trackedChanged() {
+    if (!this._svg || !this._container?.contains(this._svg)) return;
+    this._syncTrackedLabels(this._trackedTargets());
+    this._scheduleDraw();
+  }
+
   /**
    * Half the width and height the plan needs at `pitch`, whichever way it is turned.
    * Sampled every 10 degrees of yaw, the last digit of the pitch is cached.
@@ -1889,8 +2255,28 @@ class FloorPlan3DCard extends FloorPlanCardBase {
       return { marker, point: top };
     });
 
+    // Tracked devices: how unsure the position is on the floor, a dot at carrying height.
+    const tracked = this._trackedTargets().map((target) => {
+      const foot = project([target.x, 0, target.z]);
+      const top = project([target.x, TRACKED_HEIGHT, target.z]);
+      const style = `style="--tracked-color: ${target.color}"`;
+      parts.push(
+        `<ellipse class="tracked-area" ${style} cx="${f(foot[0])}" cy="${f(foot[1])}" rx="${f(target.radius)}" ry="${f(target.radius * sp)}"></ellipse>`,
+        `<line class="tracked-stem" ${style} x1="${f(foot[0])}" y1="${f(foot[1])}" x2="${f(top[0])}" y2="${f(top[1])}"></line>`,
+        `<circle class="tracked-dot" ${style} cx="${f(top[0])}" cy="${f(top[1])}" r="${f(width / 110)}"></circle>`,
+      );
+      return { target, top };
+    });
+
     this._svg.setAttribute("viewBox", `${minX} ${minY} ${width} ${height}`);
     this._aboveLayer.innerHTML = parts.join("");
+
+    for (const { target, top } of tracked) {
+      const label = this._trackedLabels.get(target.id);
+      if (!label) continue;
+      label.style.left = `${(((top[0] - minX) / width) * 100).toFixed(3)}%`;
+      label.style.top = `${(((top[1] - minY) / height) * 100).toFixed(3)}%`;
+    }
     this._container.classList.toggle("zoomed", zoom > 1.001);
 
     // Nearer markers on top of further ones.
@@ -1992,6 +2378,13 @@ FloorPlan3DCard.styles = `
   }
   .foot { fill: var(--secondary-text-color); fill-opacity: 0.5; }
   .room-label { z-index: 1; }
+  .tracked-stem {
+    stroke: var(--tracked-color);
+    stroke-width: 1.5px;
+    vector-effect: non-scaling-stroke;
+  }
+  /* Redrawn with the view: gliding would trail behind when it turns */
+  .tracked-label { transition: none; }
   .reset {
     position: absolute;
     right: 0;
@@ -2078,6 +2471,94 @@ const BASE_STYLES = `
     pointer-events: none;
   }
   .room-label.occupied { color: var(--primary-color); }
+  /* Tracked phones and watches, located by the integration. A position comes when
+     it changed enough: the dot eases over to it. */
+  .tracked-device { transition: transform 0.8s ease-out; }
+  .tracked-area {
+    fill: var(--tracked-color);
+    fill-opacity: 0.18;
+    stroke: var(--tracked-color);
+    stroke-opacity: 0.6;
+    stroke-width: 1px;
+    vector-effect: non-scaling-stroke;
+    transition: transform 0.8s ease-out;
+    pointer-events: none;
+  }
+  .tracked-dot {
+    fill: var(--tracked-color);
+    stroke: var(--card-background-color, #fff);
+    stroke-width: 1.5px;
+    vector-effect: non-scaling-stroke;
+    pointer-events: none;
+  }
+  .tracked-label {
+    position: absolute;
+    z-index: 900;
+    transform: translate(-50%, calc(-100% - 10px));
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 2px 6px;
+    border: 1.5px solid var(--tracked-color);
+    border-radius: 8px;
+    background: var(--card-background-color, #fff);
+    color: var(--primary-text-color);
+    font-size: 11px;
+    line-height: 1.25;
+    white-space: nowrap;
+    pointer-events: none;
+    transition: left 0.8s ease-out, top 0.8s ease-out;
+  }
+  .tracked-label .room { color: var(--secondary-text-color); font-size: 10px; }
+  /* Debug view of the tracking (debug: true) */
+  .debug { pointer-events: none; }
+  .debug-area { stroke-width: 1px; vector-effect: non-scaling-stroke; stroke-dasharray: 4 3; }
+  .debug-area.empty { fill: #4caf50; fill-opacity: 0.1; stroke: #4caf50; }
+  .debug-area.sensing { fill: #ff9800; fill-opacity: 0.16; stroke: #ff9800; }
+  .debug-area.unknown { fill: var(--secondary-text-color); fill-opacity: 0.06; stroke: var(--secondary-text-color); }
+  .debug-mmwave { fill: #ff9800; stroke: var(--card-background-color, #fff); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+  .debug-seen { stroke: #e65100; stroke-width: 2px; vector-effect: non-scaling-stroke; }
+  .debug-scanner { fill: var(--primary-text-color); stroke: var(--card-background-color, #fff); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+  .debug-distance {
+    fill: none;
+    stroke: var(--tracked-color);
+    stroke-opacity: 0.7;
+    stroke-width: 1px;
+    stroke-dasharray: 5 4;
+    vector-effect: non-scaling-stroke;
+  }
+  .debug-particle { fill: var(--tracked-color); fill-opacity: 0.45; }
+  .debug-estimate { fill: none; stroke: var(--tracked-color); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+  .debug-match { stroke: #e65100; stroke-width: 1.5px; stroke-dasharray: 3 2; vector-effect: non-scaling-stroke; }
+  .debug-name {
+    font-size: 0.22px;
+    text-anchor: middle;
+    fill: var(--primary-text-color);
+    paint-order: stroke;
+    stroke: var(--card-background-color, #fff);
+    stroke-width: 3px;
+    vector-effect: non-scaling-stroke;
+  }
+  .debug-panel {
+    margin-top: 12px;
+    padding-top: 8px;
+    border-top: 1px solid var(--divider-color, rgba(0, 0, 0, 0.12));
+    font-size: 12px;
+    color: var(--primary-text-color);
+  }
+  .debug-title { font-weight: 500; margin-bottom: 4px; }
+  .debug-checks { list-style: none; margin: 0 0 8px; padding: 0; }
+  .debug-checks li { display: flex; gap: 6px; padding: 1px 0; }
+  .debug-checks .mark { width: 14px; flex: none; text-align: center; }
+  .debug-checks .ok .mark { color: #4caf50; }
+  .debug-checks .warn .mark, .debug-panel .warn { color: #ff9800; }
+  .debug-checks .bad .mark { color: var(--error-color, #db4437); }
+  .debug-panel table { border-collapse: collapse; margin: 6px 0; width: 100%; }
+  .debug-panel th, .debug-panel td { text-align: left; padding: 2px 8px 2px 0; white-space: nowrap; }
+  .debug-panel th { color: var(--secondary-text-color); font-weight: 500; }
+  .debug-panel .muted, .debug-note { color: var(--secondary-text-color); }
+  .debug-note { margin-top: 4px; }
+  .debug-panel .swatch { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
   .room-label .headset { --mdc-icon-size: 16px; display: none; }
   .room-label.occupied .headset { display: inline-flex; }
   /* Lines from markers moved apart to where their entity is */
@@ -2326,6 +2807,8 @@ const DEFAULTS_2D = {
   show_compass: true,
   show_room_names: true,
   show_headsets: true,
+  show_tracked: true,
+  debug: false,
   overlay: "none",
   group_devices: true,
 };
@@ -2340,6 +2823,8 @@ const EDITOR_LABELS = {
   show_compass: "Compass",
   show_room_names: "Room names",
   show_headsets: "Headsets",
+  show_tracked: "Tracked devices",
+  debug: "Debug tracking",
   show_lighting: "Lighting",
   overlay: "Map",
   group_devices: "Group by device",
@@ -2353,6 +2838,8 @@ const EDITOR_HELPERS = {
   pitch: "How steeply the view looks down, 90° is straight from above.",
   aspect_ratio: "Width divided by height of the view.",
   show_headsets: "Highlight the rooms a headset is in.",
+  show_tracked: "Phones and watches located with Bermuda BLE and the scanners placed in the rooms, and people mmWave sensors see.",
+  debug: "Shows what the tracking found and what each sensor reads, to check the setup. The 2D card also draws it on the plan.",
   show_lighting: "Lights that are on light up their room in their color.",
   overlay: "Map shown at first, from the temperature and humidity sensors placed in the rooms. It can be switched below the plan.",
   group_devices: "One marker per device: click runs its main action, hold or right-click lists all its entities.",
@@ -2470,10 +2957,12 @@ class FloorPlanCardEditorBase extends HTMLElement {
           { name: "show_compass", selector: { boolean: {} } },
           { name: "show_room_names", selector: { boolean: {} } },
           { name: "show_headsets", selector: { boolean: {} } },
+          { name: "show_tracked", selector: { boolean: {} } },
           ...(this._is3d ? [{ name: "show_lighting", selector: { boolean: {} } }] : []),
         ],
       },
       { name: "hide_entities", selector: { entity: entities } },
+      { name: "debug", selector: { boolean: {} } },
     ];
   }
 

@@ -11,9 +11,10 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .const import DOMAIN, SIGNAL_FLOOR_PLAN_UPDATED
+from .const import DOMAIN, SIGNAL_FLOOR_PLAN_UPDATED, SIGNAL_TRACKING_UPDATED
 from .floor_plan import FloorPlan
 from .hub import REGISTRATION_FIELDS, Hub
+from .tracking import Tracking
 
 
 def _coordinate(value: Any) -> float:
@@ -59,6 +60,8 @@ def async_setup_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, handle_update_floor_plan)
     websocket_api.async_register_command(hass, handle_get_floor_plan)
     websocket_api.async_register_command(hass, handle_subscribe_floor_plan)
+    websocket_api.async_register_command(hass, handle_subscribe_tracking)
+    websocket_api.async_register_command(hass, handle_subscribe_tracking_debug)
 
 
 @websocket_api.websocket_command(
@@ -203,3 +206,57 @@ def handle_subscribe_floor_plan(
     )
     connection.send_result(msg["id"])
     forward(floor_plan.data or NO_FLOOR_PLAN)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "immersive_home/tracking/subscribe",
+    }
+)
+@callback
+def handle_subscribe_tracking(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Send where the tracked phones and watches are now and on every change:
+    {targets: {device id: {name, position: [x, z], radius, room, rooms}}, updated_at},
+    positions in the floor plan's house frame. See tracking.py."""
+
+    tracking: Tracking = hass.data[DOMAIN]["tracking"]
+
+    @callback
+    def forward(data: dict[str, Any]) -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], data))
+
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(
+        hass, SIGNAL_TRACKING_UPDATED, forward
+    )
+    connection.send_result(msg["id"])
+    forward(tracking.data)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "immersive_home/tracking/debug",
+    }
+)
+@callback
+def handle_subscribe_tracking_debug(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Send what the tracking works with now and after every step, for the floor plan
+    card's debug view: what was found, the scanners' readings, the mmWave sensors,
+    the particles. See Tracking.debug_data."""
+
+    tracking: Tracking = hass.data[DOMAIN]["tracking"]
+
+    @callback
+    def forward(data: dict[str, Any]) -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], data))
+
+    connection.subscriptions[msg["id"]] = tracking.async_listen_debug(forward)
+    connection.send_result(msg["id"])
+    forward(tracking.debug_data)

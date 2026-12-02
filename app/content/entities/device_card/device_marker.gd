@@ -1,7 +1,7 @@
 extends StaticBody3D
 ## Marks where a device really is when its card hangs somewhere else, e.g. a
-## Bluetooth proxy hidden behind the TV. The localization takes the device's position
-## from here, see scanner_discovery.gd.
+## Bluetooth proxy hidden behind the TV. Home Assistant locates the tracked devices
+## with the scanner here (custom_components/immersive_home/localization/discovery.py).
 ##
 ## It is a child of the card but stays where it is when the card moves (top_level),
 ## device_card.gd keeps it in place. Grabbing it moves only the marker: the grab

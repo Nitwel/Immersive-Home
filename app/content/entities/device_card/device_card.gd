@@ -6,7 +6,7 @@ extends Entity
 ## in its options, see get_options(). The children keep no position of their own,
 ## the grid decides where they go.
 ##
-## The card counts as being where the device is (the localization places Bluetooth
+## The card counts as being where the device is (Home Assistant's localization places Bluetooth
 ## scanners there). If the device is somewhere else, the settings put a marker at its
 ## real location instead, saved as device_offset.
 

@@ -19,6 +19,7 @@ from . import websocket_api
 from .const import DOMAIN, FLOOR_PLAN_CARD, FRONTEND_URL, HUB_UNIQUE_ID, MANUFACTURER
 from .floor_plan import FloorPlan
 from .hub import Device, Hub
+from .tracking import Tracking
 
 PLATFORMS: list[Platform] = [Platform.SENSOR]
 
@@ -49,9 +50,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     floor_plan = FloorPlan(hass)
     await floor_plan.async_load()
 
+    # Where the tracked phones and watches (Bermuda BLE) are, for headsets and cards.
+    tracking = Tracking(hass, floor_plan)
+    tracking.async_start()
+
     hass.data[DOMAIN] = {
         "hub": Hub(hass),
         "floor_plan": floor_plan,
+        "tracking": tracking,
     }
 
     websocket_api.async_setup_commands(hass)

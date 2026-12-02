@@ -1,6 +1,6 @@
 extends Node3D
-## Markers for tracked devices (phones, watches: Bermuda BLE, see lib/localization):
-## a dot where the localization thinks each one is, a disc on the floor as wide as it
+## Markers for tracked devices (phones, watches: Bermuda BLE, located by Home
+## Assistant, see tracking.gd): a dot where each one is, a disc on the floor as wide as it
 ## is unsure, and its name and room.
 ##
 ## Used twice, with different sizes: small in the dollhouse (Map View, dollhouse.gd)
@@ -19,6 +19,10 @@ const COLORS = [
 	Color(1.0, 0.85, 0.3),
 	Color(0.65, 0.55, 1.0),
 ]
+## The kind of estimate for someone an mmWave sensor sees without a tracked device:
+## grey, and their room without a probability (the sensor is sure).
+const ANONYMOUS = "mmwave"
+const ANONYMOUS_COLOR = Color(0.65, 0.65, 0.65)
 
 ## Size of a dot, meters
 var dot_size := 0.3
@@ -50,19 +54,26 @@ func update_estimate(target: String, target_name: String, estimate: Dictionary, 
 	var position = house_frame * Vector3(floor_point.x, 0, floor_point.y)
 	position.y = dot_height
 
+	var anonymous = estimate.get("kind") == ANONYMOUS
+
 	var marker = _markers.get(target)
 	var first = marker == null
 	if first:
-		marker = _create_marker(target)
+		marker = _create_marker(target, ANONYMOUS_COLOR if anonymous else color_of(target))
 		_markers[target] = marker
 
 	marker.position = position
-	marker.radius = clampf(float(estimate.radius), min_radius, max_radius)
+	marker.radius = clampf(float(estimate.radius), min_radius * (0.6 if anonymous else 1.0), max_radius)
 	marker.updated = _now()
 
 	var room = str(estimate.room)
 	var share = float(estimate.rooms.get(room, 0.0))
-	marker.label.text = target_name if room == "" else "%s\n%s %d%%" % [target_name, room, roundi(share * 100)]
+	if room == "":
+		marker.label.text = target_name
+	elif anonymous:
+		marker.label.text = "%s\n%s" % [target_name, room]
+	else:
+		marker.label.text = "%s\n%s %d%%" % [target_name, room, roundi(share * 100)]
 
 	# Appear where it is, not glide in from the origin
 	if first:
@@ -71,7 +82,14 @@ func update_estimate(target: String, target_name: String, estimate: Dictionary, 
 
 	_update_visibility()
 
-## Forgets every device, e.g. when the house changed.
+## Forgets one device, e.g. when no scanner hears it anymore.
+func remove(target: String):
+	var marker = _markers.get(target)
+	if marker != null:
+		marker.node.queue_free()
+		_markers.erase(target)
+
+## Forgets every device, e.g. when the connection is gone.
 func clear():
 	for marker in _markers.values():
 		marker.node.queue_free()
@@ -107,9 +125,17 @@ func _update_visibility():
 		node.visible = visible_now
 		marker.label.visible = labels_shown
 
-func _create_marker(target: String) -> Dictionary:
-	var color: Color = COLORS[absi(hash(target)) % COLORS.size()]
+## A device's color: the same string hash as the Home Assistant cards (trackedColor in
+## immersive-home-floor-plan-card.js), so a device has one color everywhere.
+static func color_of(target: String) -> Color:
+	var value := 0
+	for character in target:
+		value = (value * 31 + character.unicode_at(0)) & 0xFFFFFFFF
+	if value >= 0x80000000:
+		value -= 0x100000000
+	return COLORS[absi(value) % COLORS.size()]
 
+func _create_marker(_target: String, color: Color) -> Dictionary:
 	var node = Node3D.new()
 	add_child(node)
 

@@ -136,8 +136,8 @@ func place_on_map(body_transform: Transform3D, model_scale: float, shown: bool, 
 	_map_disc = disc
 	dollhouse.set_view(walls, model_scale, disc)
 
-## Shows the tracked phones and watches (Bermuda BLE) as dots in the dollhouse, and
-## starts tracking if the "Tracked Devices" setting hasn't already.
+## Shows the tracked phones and watches (Bermuda BLE, located by Home Assistant) as
+## dots in the dollhouse.
 func _start_tracking():
 	var tracking = App.house.tracking if App.house != null else null
 	if tracking == null:
@@ -146,6 +146,7 @@ func _start_tracking():
 	if not _tracking_connected:
 		_tracking_connected = true
 		tracking.estimate_updated.connect(_on_estimate)
+		tracking.estimate_removed.connect(dollhouse.tracked.remove)
 		tracking.reset.connect(dollhouse.tracked.clear)
 
 	tracking.start()

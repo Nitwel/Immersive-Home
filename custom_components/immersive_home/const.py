@@ -15,3 +15,7 @@ FLOOR_PLAN_CARD = "immersive-home-floor-plan-card.js"
 EVENT_FLOOR_PLAN_UPDATED = f"{DOMAIN}_floor_plan_updated"
 # Dispatcher signal for the websocket subscriptions to the floor plan.
 SIGNAL_FLOOR_PLAN_UPDATED = f"{DOMAIN}_floor_plan_updated"
+# Dispatcher signal for the subscriptions to the tracked devices' positions, tracking.py.
+SIGNAL_TRACKING_UPDATED = f"{DOMAIN}_tracking_updated"
+# Dispatcher signal for the debug view of the tracking, after every step.
+SIGNAL_TRACKING_DEBUG = f"{DOMAIN}_tracking_debug"
