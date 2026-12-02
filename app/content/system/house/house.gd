@@ -8,6 +8,7 @@ const Doors = preload ("./doors/doors.gd")
 const AlignReference = preload ("./align_reference.gd")
 const HouseAnchor = preload ("./house_anchor.gd")
 const HouseQr = preload ("./house_qr.gd")
+const FloorPlan = preload ("res://lib/utils/floor_plan.gd")
 
 @onready var rooms = $Rooms
 @onready var align_reference: AlignReference = $AlignReference
@@ -237,31 +238,23 @@ func fix_reference():
 	RoomMaterial.set_shader_parameter("show_border", true)
 
 func save_reference():
-	if fixing_reference:
-		for room in get_rooms():
-			room.editable = true
-
-		var align_transform = align_reference.global_transform
-		var old_transform = transform
-		transform = align_reference.get_new_transform()
-		align_reference.global_transform = align_transform
-
-		# Fixing moves the house the way tracking space moved, the linked QR code
-		# was saved in the old one.
-		qr.house_shifted(HouseAnchor.flatten(transform * old_transform.affine_inverse()))
-
-		align_reference.update_store()
-
-		for room in get_rooms():
-			room.editable = false
-
-		save_all_entities()
-
 	align_reference.disabled = true
 	align_reference.visible = false
-	align_reference.update_initial_positions()
 
-	Store.house.save_local()
+	if fixing_reference:
+		# The reference was moved back to where it belongs in the real home: move
+		# everything else the same way, so it lines up again.
+		var state = Store.house.state
+		var before = FloorPlan.frame_from_reference(state.align_position1, state.align_position2)
+		var after = FloorPlan.frame_from_reference(align_reference.corner1.global_position, align_reference.corner2.global_position)
+
+		shift_house(HouseAnchor.flatten(after * before.affine_inverse()))
+	else:
+		# Only the reference moved, the house stays where it is.
+		align_reference.update_store()
+		Store.house.save_local()
+
+	align_reference.update_initial_positions()
 	RoomMaterial.set_shader_parameter("show_border", false)
 
 	# The user just lined the house up with the real home, remember that spot.
@@ -290,6 +283,10 @@ func shift_house(shift: Transform3D):
 
 	state.align_position1 = shift * state.align_position1
 	state.align_position2 = shift * state.align_position2
+
+	# The shared floor plan stays the same, the house frame moves along.
+	if state.house_frame_fixed:
+		state.house_frame = shift * state.house_frame
 
 	# map_heading is the bearing of tracking space's -Z axis, the house turned with it.
 	state.map_heading = fposmod(float(state.map_heading) + rad_to_deg(HouseAnchor.get_yaw(shift.basis)), 360.0)

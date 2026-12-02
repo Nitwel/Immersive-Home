@@ -33,6 +33,16 @@ godot --headless --path app res://test/lib/home_apis/demo/demo_check.tscn
 
 It prints `demo_check: PASS` or the failures. Run it without `--headless` and add `-- --screenshot=<path.png>` to also render the apartment as a dollhouse.
 
+## House Sync
+
+`app/test/lib/home_apis/house_sync/house_sync_check.tscn` checks that the house survives the trip into another headset's tracking space (`lib/utils/floor_plan.gd`) and how `lib/home_apis/house_sync.gd` syncs it: sharing, sending changes, changes from other headsets, conflicts, offline changes, new headsets and integrations without revisions. A fake integration stands in for Home Assistant:
+
+```bash
+godot --headless --path app res://test/lib/home_apis/house_sync/house_sync_check.tscn
+```
+
+It prints `house_sync_check: PASS` or the failures.
+
 ## With a VR Headset
 
 To test the app with a VR headset, make sure you are able to export the project to Android. Follow the [Building](/development/building) guide to setup the project for Android.
