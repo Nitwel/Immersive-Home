@@ -11,7 +11,7 @@ extends Node3D
 const DollhouseShader = preload ("./dollhouse.gdshader")
 const ShadowShader = preload ("./dollhouse_shadow.gdshader")
 const DollhouseEntities = preload ("./dollhouse_entities.gd")
-const DollhouseTracked = preload ("./dollhouse_tracked.gd")
+const TrackedMarkers = preload ("res://content/system/tracking/tracked_markers.gd")
 
 ## Cut-away height of the walls, meters
 const WALL_HEIGHT = 1.1
@@ -35,8 +35,9 @@ var _shadows := MeshInstance3D.new()
 var _labels := Node3D.new()
 ## Lights, doors / windows and temperatures, live
 var entities := DollhouseEntities.new()
-## Tracked phones and watches (Bermuda BLE), fed by miniature.gd
-var tracked := DollhouseTracked.new()
+## Tracked phones and watches (Bermuda BLE), fed by miniature.gd. The default sizes
+## fit the dollhouse: dots below the cut-away walls.
+var tracked := TrackedMarkers.new()
 var _material := ShaderMaterial.new()
 var _shadow_material := ShaderMaterial.new()
 
@@ -153,7 +154,7 @@ func set_view(walls: float, model_scale: float, disc):
 			material.set_shader_parameter("disc_normal", disc[1])
 			material.set_shader_parameter("disc_radius", disc[2])
 	entities.set_view(walls, model_scale, disc, _on_disc)
-	tracked.set_view(walls, model_scale, disc, _on_disc)
+	tracked.set_visibility(walls > 0.5, model_scale >= LABEL_MIN_SCALE, func(point): return _on_disc(point, disc))
 	var show_labels = walls > 0.5 and model_scale >= LABEL_MIN_SCALE
 	for label in _labels.get_children():
 		label.visible = show_labels and _on_disc(label.global_position, disc)

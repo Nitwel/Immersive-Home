@@ -23,6 +23,8 @@ func _init():
 		"cursor_style": CursorStyle.DEFAULT,
 		## If moved entities snap into line with other entities and the walls
 		"snapping": true,
+		## If tracked phones and watches (Bermuda BLE) are shown life size in the room
+		"show_tracked_devices": false,
 	})
 
 func clear():
@@ -33,3 +35,4 @@ func clear():
 	self.state.onboarding_complete = false
 	self.state.cursor_style = CursorStyle.DEFAULT
 	self.state.snapping = true
+	self.state.show_tracked_devices = false
