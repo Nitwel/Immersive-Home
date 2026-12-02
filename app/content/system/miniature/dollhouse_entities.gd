@@ -25,6 +25,12 @@ const CLOSED_COLOR = Color(0.55, 0.84, 0.62)
 const OPENING_CLASSES = ["door", "window", "garage_door", "opening"]
 ## Labels show from this scale on (panel meters per meter): zoomed into the rooms
 const LABEL_MIN_SCALE = 0.012
+## A device card's entities (device_card.gd) are shown at the card, see placements()
+const DEVICE_CARD = "device_card."
+## Pixels between the stacked labels of one device card
+const LABEL_STACK = 30
+## Labels sit a little down on screen, clear of the room names above (dollhouse.gd)
+const LABEL_OFFSET = -14
 
 ## entity id -> {kind: "light" | "opening" | "temperature", node: Node3D, shown: bool}
 var _markers := {}
@@ -65,21 +71,52 @@ func build(entities: Array, to_house: Transform3D, max_height: float):
 	_lit = {}
 	lights_changed.emit()
 
-	for entity in entities:
-		var id = str(entity.id)
+	for placement in placements(entities):
+		var id: String = placement.id
 		var kind = {"light": "light", "binary_sensor": "opening", "sensor": "temperature"}.get(id.get_slice(".", 0))
-		if kind == null or entity.get("position") == null:
+		# The same entity placed twice (on its own and on a device card): one marker
+		if kind == null or _markers.has(id):
 			continue
-		var position_in_house: Vector3 = to_house * Vector3(entity.position)
+		var position_in_house: Vector3 = to_house * placement.position
 		position_in_house.y = min(position_in_house.y, max_height)
 		var node = _create_light() if kind == "light" else _create_label(kind == "opening")
 		node.position = position_in_house
 		node.visible = false # until its state says what to show
 		add_child(node)
-		_markers[id] = {"kind": kind, "node": node, "shown": false}
+		_markers[id] = {"kind": kind, "node": node, "shown": false, "card": placement.card}
 		if kind == "light":
 			_markers[id].body = _create_click_target(node)
 		_watch(id)
+
+## Every entity [param entities] places, device cards expanded into the entities they
+## show: [{id, position (world), card}]. A card's entities are at the device's real
+## location if it is marked elsewhere (device_offset, see device_card.gd), else at the
+## card; card is the card's id, "" for entities placed on their own.
+static func placements(entities: Array) -> Array:
+	var result = []
+	for entity in entities:
+		if entity.get("position") == null:
+			continue
+		var id = str(entity.id)
+		var position := Vector3(entity.position)
+
+		if not id.begins_with(DEVICE_CARD):
+			result.append({"id": id, "position": position, "card": ""})
+			continue
+
+		var options = entity.get("options")
+		if not (options is Dictionary):
+			continue
+
+		var offset = options.get("device_offset")
+		if offset is Array and offset.size() == 3:
+			var rotation := Vector3(entity.get("rotation", Vector3()))
+			position += Basis.from_euler(rotation) * Vector3(float(offset[0]), float(offset[1]), float(offset[2]))
+
+		for child in options.get("children", []):
+			if child is Dictionary and child.has("id"):
+				result.append({"id": str(child.id), "position": position, "card": id})
+	return result
 
 func _watch(id: String):
 	if not HomeApi.has_connected():
@@ -100,11 +137,20 @@ func set_view(walls: float, model_scale: float, disc, on_disc: Callable):
 				marker.body.collision_layer = 0
 		return
 	var labels = model_scale >= LABEL_MIN_SCALE
+	# card -> labels of its entities shown so far: those stack up instead of
+	# covering each other, without gaps for the hidden ones
+	var stacked := {}
 	for marker in _markers.values():
 		var node: Node3D = marker.node
 		node.visible = marker.shown and (labels or marker.kind == "light") and on_disc.call(node.global_position, disc)
 		if marker.has("body"):
 			_place_click_target(marker.body, node)
+		if node is Label3D:
+			var below = 0
+			if node.visible and marker.card != "":
+				below = stacked.get(marker.card, 0)
+				stacked[marker.card] = below + 1
+			node.offset.y = LABEL_OFFSET - LABEL_STACK * below
 
 ## Clicking a light toggles it (events bubble up from its click target).
 func _on_click(event: EventPointer):
@@ -211,6 +257,5 @@ func _create_label(icon: bool) -> Label3D:
 	label.no_depth_test = true
 	label.render_priority = 20
 	label.outline_render_priority = 19
-	# A little down on screen, clear of the room names above (dollhouse.gd)
-	label.offset = Vector2(0, -14)
+	label.offset = Vector2(0, LABEL_OFFSET)
 	return label
