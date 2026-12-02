@@ -7,6 +7,8 @@ const humidity_gradient = preload ("./humid_gradient.tres")
 const temperature_gradient = preload ("./temp_gradient.tres")
 const MapOverview = preload ("res://content/system/map_overview/map_overview.gd")
 const Dollhouse = preload ("./dollhouse.gd")
+const Localizer = preload ("res://lib/localization/localizer.gd")
+const FloorPlan = preload ("res://lib/utils/floor_plan.gd")
 
 @onready var body = $Body
 @onready var small_node = $Body/Small
@@ -54,6 +56,10 @@ var _map_overview: MapOverview
 var dollhouse := Dollhouse.new()
 ## What the dollhouse was last built from (a hash), to skip rebuilding it
 var _dollhouse_key = null
+## Where the tracked phones and watches are (Bermuda BLE), shown as dots in the
+## dollhouse. Started the first time the Map View shows the rooms, then keeps running
+## so the dots are already in place when it opens again.
+var localizer: Localizer = null
 
 func _ready():
 	EventSystem.on_action_down.connect(func(action):
@@ -82,6 +88,9 @@ func _ready():
 		if key != _dollhouse_key:
 			_dollhouse_key = key
 			dollhouse.build(Store.house.state.rooms, Store.house.state.doors, Store.house.state.entities, App.house.global_transform.affine_inverse())
+			# The scanners are placed devices and the walls matter: set up anew.
+			# Deferred: it awaits Home Assistant, which an effect can't.
+			_setup_tracking.call_deferred()
 	)
 
 	R.effect(func(_arg):
@@ -130,6 +139,26 @@ func place_on_map(body_transform: Transform3D, model_scale: float, shown: bool, 
 	small_node.visible = shown
 	_map_disc = disc
 	dollhouse.set_view(walls, model_scale, disc)
+
+func _setup_tracking():
+	if not HomeApi.has_connected():
+		return
+
+	if localizer == null:
+		localizer = Localizer.new()
+		add_child(localizer)
+		localizer.estimate_updated.connect(_on_estimate)
+
+	dollhouse.tracked.clear()
+	var count = await localizer.setup_from_house()
+	if count == 0:
+		print("Map View: no Bermuda scanners placed, nothing to track")
+
+## The localizer's estimates are in the floor plan's house frame, the dollhouse is in
+## Store.house's (tracking space) coordinates.
+func _on_estimate(target: String, estimate: Dictionary):
+	var target_name = localizer.target_names.get(target, target)
+	dollhouse.tracked.update_estimate(target, target_name, estimate, FloorPlan.get_house_frame(Store.house.state))
 
 ## Takes the rooms off the map again (the Map View closed): hidden.
 func leave_map():
