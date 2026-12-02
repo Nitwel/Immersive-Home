@@ -226,19 +226,45 @@ func update_room(room: String):
 	if response.status != Promise.Status.RESOLVED||response.payload.get("success") != true:
 		push_warning("Could not update the room in Home Assistant: %s" % (response.payload.get("error") if response.payload is Dictionary else response.payload.reason))
 
-## Sends the floor plan (see floor_plan.gd) to the integration, returns true if it was stored.
-func update_floor_plan(floor_plan: Dictionary) -> bool:
-	var response = await connection.send_request_packet({
+## Sends the floor plan (see floor_plan.gd) to the integration, as a change on top of
+## the floor plan at [param base_revision]. Returns {ok, revision, conflict}: the
+## new revision if it was stored, conflict if the floor plan changed meanwhile.
+## A negative [param base_revision] replaces it whatever changed, for integrations
+## without revisions.
+func update_floor_plan(floor_plan: Dictionary, base_revision: int=-1) -> Dictionary:
+	var request = {
 		"type": "immersive_home/floor_plan/update",
 		"device_id": OS.get_unique_id(),
-		"floor_plan": floor_plan
-	})
+		"floor_plan": floor_plan,
+	}
 
-	if response.status != Promise.Status.RESOLVED||response.payload.get("success") != true:
-		push_warning("Could not update the floor plan in Home Assistant: %s" % (response.payload.get("error") if response.payload is Dictionary else response.payload.reason))
-		return false
+	if base_revision >= 0:
+		request["base_revision"] = base_revision
 
-	return true
+	var response = await connection.send_request_packet(request)
+
+	if response.status == Promise.Status.RESOLVED&&response.payload.get("success") == true:
+		var result = response.payload.get("result")
+		return {"ok": true, "revision": int(result.get("revision", 0)) if result is Dictionary else 0, "conflict": false}
+
+	var error = response.payload.get("error") if response.payload is Dictionary else response.payload.reason
+	var conflict = error is Dictionary&&error.get("code") == "conflict"
+
+	if not conflict:
+		push_warning("Could not update the floor plan in Home Assistant: %s" % error)
+
+	return {"ok": false, "revision": 0, "conflict": conflict}
+
+## Calls [param callback] with the floor plan stored in the integration,
+## {floor_plan, device_id, updated_at, revision}, now and on every change. Returns
+## a function that ends the subscription.
+func subscribe_floor_plan(callback: Callable) -> Callable:
+	return connection.send_subscribe_packet({
+		"type": "immersive_home/floor_plan/subscribe"
+	}, func(packet: Dictionary):
+		if packet.get("type") == "event"&&packet.get("event") is Dictionary:
+			callback.call(packet.event)
+	)
 
 func get_voice_assistant():
 	return assist_handler

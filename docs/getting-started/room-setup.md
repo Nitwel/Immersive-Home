@@ -106,3 +106,7 @@ You can also use a printed QR code as the reference. This works on headsets that
 3. Whenever the rooms are out of place, press **Scan** and look at the same QR code. The house is moved back into place.
 
 Only the linked QR code is accepted, and each scan averages several detections for a stable result. Fixing the alignment by hand also updates the linked QR code, so you don't have to link it again.
+
+### Using more than one headset
+
+With the [Home Assistant integration](/vendor-integration/home-assistant#shared-home), your home is stored in Home Assistant and every headset connected to it loads the same home. The reference and the linked QR code are shared too. A headset that loads the home for the first time has to line it up once: scan the linked QR code, which is the quickest way, or use **Fix** and move the reference to its spot in your real home.

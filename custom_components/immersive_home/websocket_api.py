@@ -48,7 +48,7 @@ FLOOR_PLAN_SCHEMA = vol.Schema(
 )
 
 # Sent when no headset synced a floor plan yet.
-NO_FLOOR_PLAN = {"floor_plan": None, "device_id": None, "updated_at": None}
+NO_FLOOR_PLAN = {"floor_plan": None, "device_id": None, "updated_at": None, "revision": 0}
 
 
 @callback
@@ -123,6 +123,9 @@ def handle_update(
         vol.Required("type"): "immersive_home/floor_plan/update",
         vol.Required("device_id"): str,
         vol.Required("floor_plan"): FLOOR_PLAN_SCHEMA,
+        # The revision the change is based on. Without it the floor plan is
+        # replaced whatever changed meanwhile, as older app versions expect.
+        vol.Optional("base_revision"): vol.All(int, vol.Range(min=0)),
     }
 )
 @callback
@@ -131,7 +134,12 @@ def handle_update_floor_plan(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Replace the floor plan with the one of a headset."""
+    """Replace the floor plan with the one of a headset, returns {revision}.
+
+    Fails with "conflict" if another headset changed the floor plan since
+    base_revision. The headset then gets the newer floor plan through its
+    subscription.
+    """
 
     hub: Hub = hass.data[DOMAIN]["hub"]
 
@@ -140,9 +148,18 @@ def handle_update_floor_plan(
         return
 
     floor_plan: FloorPlan = hass.data[DOMAIN]["floor_plan"]
-    floor_plan.async_set(msg["device_id"], msg["floor_plan"])
 
-    connection.send_result(msg["id"], {"result": "success"})
+    if "base_revision" in msg and msg["base_revision"] != floor_plan.revision:
+        connection.send_error(
+            msg["id"],
+            "conflict",
+            f"The floor plan changed meanwhile, it is at revision {floor_plan.revision}",
+        )
+        return
+
+    revision = floor_plan.async_set(msg["device_id"], msg["floor_plan"])
+
+    connection.send_result(msg["id"], {"result": "success", "revision": revision})
 
 
 @websocket_api.websocket_command(

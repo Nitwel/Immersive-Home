@@ -1,5 +1,9 @@
 extends StoreClass
 ## Stores information about the house, its rooms and entities
+##
+## With the Immersive Home integration in Home Assistant, the house shared there is
+## the source of truth and this is this headset's copy of it, in its own tracking
+## space (see house_sync.gd). Without the integration, this is the only copy.
 
 const StoreClass = preload ("./store.gd")
 
@@ -64,7 +68,17 @@ func _defaults() -> Dictionary:
 		"qr_transform": Transform3D(),
 		## Compass bearing (degrees, clockwise from north) the house's -Z axis points
 		## to; turns the miniature on the Map View to match the real house.
-		"map_heading": 0.0
+		"map_heading": 0.0,
+		## Where the shared house frame is in this headset's tracking space, see
+		## floor_plan.gd. Until house_frame_fixed, the align reference defines it.
+		"house_frame": Transform3D(),
+		"house_frame_fixed": false,
+		## Revision of the shared floor plan in the home automation system this
+		## house was last in sync with, 0 if it never was. See house_sync.gd
+		"sync_revision": 0,
+		## FloorPlan.canonical() of the floor plan at that revision. The house has
+		## changes that aren't shared yet if its floor plan differs.
+		"synced_plan": ""
 	}
 
 func clear():
