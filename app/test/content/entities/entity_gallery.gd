@@ -380,6 +380,16 @@ func _build_gallery():
 	_entity_cell("Reused widgets", [["input_boolean", "input_boolean.guest_mode"], ["automation", "automation.night_lights"],
 		["input_number", "input_number.volume"], ["input_button", "input_button.doorbell"], ["scene", "scene.movie"],
 		["script", "script.good_night"], ["counter", "counter.coffees"]])
+	_entity_cell("Device card", [
+		["Grid of 4", "device_card.desk", false, null, {"title": "Desk", "icon": "lightbulb", "columns": 2, "children": [
+			{"id": "light.dimmable"}, {"id": "switch.on"}, {"id": "sensor.temperature"}, {"id": "button.text"}]}],
+		["Collapsed", "device_card.desk_collapsed", false, null, {"title": "Desk", "icon": "lightbulb", "columns": 2, "collapsed": true, "children": [
+			{"id": "light.dimmable"}, {"id": "switch.on"}, {"id": "sensor.temperature"}]}],
+		["Mixed sizes + chart", "device_card.living_room", false, null, {"title": "Living room speaker with a long name", "icon": "play_circle", "columns": 2, "children": [
+			{"id": "media_player.playing"}, {"id": "sensor.temperature", "interface": "line_chart", "options": {"duration": 3600}}, {"id": "lock.front_door"}]}],
+		["Unsupported child", "device_card.partial", false, null, {"title": "Partial", "children": [
+			{"id": "foo.unsupported"}, {"id": "switch.off"}]}],
+	])
 
 	if _args.has("edge-cases"):
 		_add_edge_case_states()

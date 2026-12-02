@@ -16,7 +16,15 @@
  *   show_room_names: true
  *   show_headsets: true       # highlight the rooms a headset is in
  *   overlay: none             # map shown at first: none, temperature or humidity
+ *   group_devices: true       # one marker per device instead of one per entity
  *   hide_entities: []         # entity ids not to show
+ *
+ * Grouped by device, a device card placed in the headset is one marker, and so are
+ * the entities of one device placed in the same room. Clicking a device runs the
+ * main action of its main entity (toggle a light, play/pause media, press a button,
+ * ...; others open it). Holding it, right-clicking it or the context menu key lists
+ * all entities of the device with their controls. Entities without a device keep
+ * their own marker, holding one opens it. Without grouping, clicking opens the entity.
  *
  * The temperature and humidity maps color each room by the temperature or humidity
  * sensors (and climate entities) placed in it, blended by distance between them.
@@ -57,6 +65,54 @@ const ACTIVE_STATES = new Set([
 
 // Domains whose value is shown below the marker.
 const VALUE_DOMAINS = new Set(["sensor", "number", "input_number"]);
+
+// Domains in order of how well they describe a device: the first one placed is the
+// device's main entity. The app uses the same order (app/content/ui/menu/edit/device_utils.gd).
+const DOMAIN_PRIORITY = [
+  "light", "climate", "water_heater", "humidifier", "media_player", "person", "device_tracker", "vacuum",
+  "cover", "fan", "alarm_control_panel", "camera", "lock", "switch", "weather", "air_quality", "calendar",
+  "todo", "image", "number", "select", "text", "datetime", "date", "time", "timer", "event",
+  "binary_sensor", "sensor", "button", "input_boolean", "input_number", "input_select", "input_text",
+  "input_button", "counter", "automation", "scene", "script", "sun", "zone", "update",
+];
+
+// The service clicking a device calls on its main entity. Other domains (locks,
+// alarms, climate, sensors, ...) open the entity instead: no accidental unlocking.
+const MAIN_ACTIONS = {
+  light: "toggle", switch: "toggle", input_boolean: "toggle", fan: "toggle", humidifier: "toggle",
+  siren: "toggle", automation: "toggle", cover: "toggle", valve: "toggle",
+  media_player: "media_play_pause",
+  button: "press", input_button: "press", scene: "turn_on", script: "turn_on",
+};
+const ACTION_ICONS = {
+  media_play_pause: "mdi:play-pause",
+  press: "mdi:gesture-tap-button",
+  turn_on: "mdi:play",
+};
+
+// How long a marker is held to list the device's entities, in milliseconds.
+const HOLD_MS = 500;
+const DEVICE_CARD = "device_card.";
+
+const domainOf = (entityId) => String(entityId).split(".")[0];
+
+const domainPriority = (entityId) => {
+  const index = DOMAIN_PRIORITY.indexOf(domainOf(entityId));
+  return index < 0 ? DOMAIN_PRIORITY.length : index;
+};
+
+/**
+ * Every entity the plan places, device cards expanded into the entities they show:
+ * [{id, position, room, card}], card is the index of the device card in plan.entities.
+ */
+const planPlacements = (plan) =>
+  (plan.entities || []).flatMap((entity, index) => {
+    if (!Array.isArray(entity.position)) return [];
+    const id = String(entity.id);
+    if (!id.startsWith(DEVICE_CARD)) return [{ id, position: entity.position, room: entity.room, card: null }];
+    const children = Array.isArray(entity.children) ? entity.children : [];
+    return children.map((child) => ({ id: String(child), position: entity.position, room: entity.room, card: index }));
+  });
 
 const escapeHtml = (text) =>
   String(text).replace(/[&<>"']/g, (c) =>
@@ -440,6 +496,10 @@ class FloorPlanCardBase extends HTMLElement {
     this._leaders = null;
     this._headsetKey = null;
     this._plan = plan;
+    this._placements = plan ? planPlacements(plan) : [];
+    this._deviceEntityIndex = null;
+    this._details = null;
+    this._held = null;
     this._readings = null; // {temperature: [{room, x, z, value}], humidity: [...]}
     this._readingsKey = null;
     this._overlayLayers = new Map(); // overlay -> SVG in floor coordinates
@@ -485,8 +545,12 @@ class FloorPlanCardBase extends HTMLElement {
   /** The card changed size, implemented by the cards. */
   _resized() {}
 
-  /** Marker states changed, `layout` when a marker changed size. Implemented by the cards. */
-  _markersChanged(_layout) {}
+  /**
+   * States changed: `changed` when a marker changed, `layout` when one changed size.
+   * Called on every update, as entities without a marker of their own (on a device's
+   * marker) change too. Implemented by the cards.
+   */
+  _markersChanged(_layout, _changed) {}
 
   /**
    * Places the markers at their points (in the units of `box`, the viewBox), moving
@@ -540,6 +604,124 @@ class FloorPlanCardBase extends HTMLElement {
     return new Set(this._config.hide_entities || []);
   }
 
+  _grouped() {
+    return this._config.group_devices !== false;
+  }
+
+  /** The placed entities that are shown, as planPlacements(). */
+  _visiblePlacements() {
+    const hidden = this._hiddenEntities();
+    return this._placements.filter((p) => !hidden.has(p.id));
+  }
+
+  /**
+   * What gets a marker: [{entityId, entityIds, deviceId, position, room, grouped}].
+   * entityId is the main entity, entityIds the placed ones, deviceId the Home
+   * Assistant device or null. Grouped, a device card is one marker and the entities
+   * of a device placed in one room are another, or join the device's card there.
+   */
+  _markerGroups() {
+    const visible = this._visiblePlacements();
+    if (!this._grouped()) {
+      return visible.map((p) => ({
+        entityId: p.id, entityIds: [p.id], deviceId: null, position: p.position, room: p.room, grouped: false,
+      }));
+    }
+
+    const registry = this._hass?.entities || {};
+    const devices = this._hass?.devices || {};
+    const groups = [];
+    const cards = new Map(); // card index -> group
+    const deviceRooms = new Map(); // "device id|room" -> group
+
+    const add = (group, placement) => {
+      if (!group.placements.some((p) => p.id === placement.id)) group.placements.push(placement);
+    };
+
+    for (const p of visible) {
+      if (p.card === null) continue;
+      let group = cards.get(p.card);
+      if (!group) {
+        const device = String(this._plan.entities[p.card].id).slice(DEVICE_CARD.length);
+        // Entities without a device are put on a card per domain, "other.<domain>".
+        group = { deviceId: devices[device] ? device : null, card: true, room: p.room, placements: [] };
+        cards.set(p.card, group);
+        groups.push(group);
+        const key = `${group.deviceId}|${p.room}`;
+        if (group.deviceId && !deviceRooms.has(key)) deviceRooms.set(key, group);
+      }
+      add(group, p);
+    }
+
+    for (const p of visible) {
+      if (p.card !== null) continue;
+      const deviceId = registry[p.id]?.device_id || null;
+      const key = `${deviceId}|${p.room}`;
+      let group = deviceId ? deviceRooms.get(key) : null;
+      if (!group) {
+        group = { deviceId, card: false, room: p.room, placements: [] };
+        groups.push(group);
+        if (deviceId) deviceRooms.set(key, group);
+      }
+      add(group, p);
+    }
+
+    return groups.map((group) => {
+      // A card lists the device's main entity first, else the best domain wins.
+      const main = group.card
+        ? group.placements[0]
+        : group.placements.reduce((best, p) => (domainPriority(p.id) < domainPriority(best.id) ? p : best));
+      return {
+        entityId: main.id,
+        entityIds: [main.id, ...group.placements.filter((p) => p !== main).map((p) => p.id)],
+        deviceId: group.deviceId,
+        position: main.position,
+        room: group.room,
+        grouped: true,
+      };
+    });
+  }
+
+  /** Entity ids per device, from the entity registry, hidden ones left out. */
+  _deviceEntities(deviceId) {
+    if (!this._deviceEntityIndex) {
+      this._deviceEntityIndex = new Map();
+      for (const entry of Object.values(this._hass?.entities || {})) {
+        if (!entry.device_id || entry.hidden) continue;
+        if (!this._deviceEntityIndex.has(entry.device_id)) this._deviceEntityIndex.set(entry.device_id, []);
+        this._deviceEntityIndex.get(entry.device_id).push(entry.entity_id);
+      }
+    }
+    return this._deviceEntityIndex.get(deviceId) || [];
+  }
+
+  /** Everything holding `marker` lists: its placed entities, then the rest of its device. */
+  _detailEntities(marker) {
+    if (!marker.grouped) return [marker.entityId];
+    const hidden = this._hiddenEntities();
+    const ids = [...marker.entityIds];
+    if (marker.deviceId) {
+      for (const id of this._deviceEntities(marker.deviceId)) {
+        if (!hidden.has(id) && !ids.includes(id)) ids.push(id);
+      }
+    }
+    return ids;
+  }
+
+  _deviceName(marker) {
+    const device = marker.deviceId ? this._hass?.devices?.[marker.deviceId] : null;
+    return device ? device.name_by_user || device.name || "" : "";
+  }
+
+  /** The entity's name without the device's name in front, as Home Assistant shows it on the device page. */
+  _entityName(entityId, deviceName = "") {
+    const name = String(this._hass?.states[entityId]?.attributes.friendly_name || entityId);
+    if (deviceName && name.length > deviceName.length + 1 && name.startsWith(`${deviceName} `)) {
+      return name.slice(deviceName.length + 1);
+    }
+    return name;
+  }
+
   _addRoomLabel(container, name) {
     const label = document.createElement("div");
     label.className = "room-label";
@@ -549,26 +731,257 @@ class FloorPlanCardBase extends HTMLElement {
     return label;
   }
 
-  _addMarker(container, entityId) {
+  /** Adds the marker of `group`, one of _markerGroups(). */
+  _addMarker(container, group) {
     const element = document.createElement("button");
     element.className = "marker";
-    element.addEventListener("click", () => {
-      if (!this._suppressClick) this._moreInfo(entityId);
-    });
 
     const icon = document.createElement("ha-state-icon");
     const value = document.createElement("span");
     value.className = "value";
+    // How many entities holding lists, so it's visible there is more than the main one.
+    const count = document.createElement("span");
+    count.className = "count";
 
     const bubble = document.createElement("div");
     bubble.className = "bubble";
-    bubble.appendChild(icon);
+    bubble.append(icon, count);
     element.append(bubble, value);
     container.appendChild(element);
 
-    const marker = { entityId, element, icon, value, stateObj: undefined };
+    const marker = { ...group, element, icon, value, stateObj: undefined };
+    marker.detailCount = this._detailEntities(marker).length;
+    count.textContent = marker.detailCount > 1 ? String(marker.detailCount) : "";
+    this._bindPress(marker);
+
     this._markers.push(marker);
     return marker;
+  }
+
+  /**
+   * Click runs the main action, holding (or right click, or the context menu key)
+   * lists the device's entities. Ungrouped markers only open their entity.
+   */
+  _bindPress(marker) {
+    const element = marker.element;
+
+    element.addEventListener("click", () => {
+      // The click after a hold that opened the list
+      if (this._held === marker) {
+        this._held = null;
+        return;
+      }
+      if (this._suppressClick) return;
+      if (marker.grouped) this._runMainAction(marker);
+      else this._moreInfo(marker.entityId);
+    });
+
+    if (!marker.grouped) return;
+
+    let timer = null;
+    let start = null;
+    const cancel = () => {
+      clearTimeout(timer);
+      timer = null;
+    };
+
+    element.addEventListener("pointerdown", (event) => {
+      // A touch hold may end without a click, don't let it swallow the next one.
+      this._held = null;
+      cancel();
+      if (event.button !== 0) return;
+      start = [event.clientX, event.clientY];
+      timer = setTimeout(() => {
+        timer = null;
+        // Turning the 3D view started from the marker
+        if (this._container?.classList.contains("dragging")) return;
+        this._held = marker;
+        this._openDetails(marker);
+      }, HOLD_MS);
+    });
+    element.addEventListener("pointermove", (event) => {
+      if (timer && Math.hypot(event.clientX - start[0], event.clientY - start[1]) > 8) cancel();
+    });
+    for (const type of ["pointerup", "pointercancel", "pointerleave"]) element.addEventListener(type, cancel);
+
+    element.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      // A touch hold fires this as well, after the timer opened the list. A right
+      // drag in the 3D view moves it.
+      if (this._held === marker || this._suppressClick) return;
+      this._openDetails(marker);
+    });
+  }
+
+  /** Toggles, presses or plays the marker's main entity, opens it if it has no such action. */
+  _runMainAction(marker) {
+    const entityId = marker.entityId;
+    const domain = domainOf(entityId);
+    const service = MAIN_ACTIONS[domain];
+    const stateObj = this._hass?.states[entityId];
+
+    if (!service || isUnavailable(stateObj)) {
+      this._moreInfo(entityId);
+      return;
+    }
+    this._callAction(entityId, service);
+  }
+
+  _callAction(entityId, service) {
+    this._hass.callService(domainOf(entityId), service, { entity_id: entityId });
+    this.dispatchEvent(new CustomEvent("haptic", { bubbles: true, composed: true, detail: "light" }));
+  }
+
+  /**
+   * Lists every entity of the marker's device over the plan, each with its control.
+   * A marker with just one entity opens it instead.
+   */
+  _openDetails(marker) {
+    const ids = this._detailEntities(marker);
+    if (ids.length <= 1) {
+      this._moreInfo(marker.entityId);
+      return;
+    }
+    this._closeDetails(false);
+
+    const content = this.shadowRoot.querySelector(".content");
+    if (!content) return;
+
+    const deviceName = this._deviceName(marker);
+    const title = deviceName || this._entityName(marker.entityId);
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "details-backdrop";
+    backdrop.addEventListener("click", () => this._closeDetails());
+
+    const panel = document.createElement("div");
+    panel.className = "details";
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", title);
+    panel.innerHTML = `
+      <div class="details-header">
+        <ha-state-icon></ha-state-icon>
+        <div class="details-title">
+          <span class="name">${escapeHtml(title)}</span>
+          ${marker.room ? `<span class="room">${escapeHtml(marker.room)}</span>` : ""}
+        </div>
+        <button class="close" title="Close" aria-label="Close"><ha-icon icon="mdi:close"></ha-icon></button>
+      </div>
+      <div class="details-list"></div>`;
+    panel.querySelector(".close").addEventListener("click", () => this._closeDetails());
+    panel.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      this._closeDetails();
+    });
+
+    // Controls first like on the device page, then settings and diagnostics.
+    const registry = this._hass?.entities || {};
+    const sections = [
+      ["", ids.filter((id) => !registry[id]?.entity_category)],
+      ["Configuration", ids.filter((id) => registry[id]?.entity_category === "config")],
+      ["Diagnostic", ids.filter((id) => registry[id]?.entity_category === "diagnostic")],
+    ];
+
+    const list = panel.querySelector(".details-list");
+    const rows = [];
+    for (const [label, sectionIds] of sections) {
+      if (sectionIds.length === 0) continue;
+      if (label) {
+        const heading = document.createElement("div");
+        heading.className = "section";
+        heading.textContent = label;
+        list.appendChild(heading);
+      }
+      for (const id of sectionIds) rows.push(this._detailRow(list, id, deviceName));
+    }
+
+    content.append(backdrop, panel);
+    this._details = { marker, panel, backdrop, rows, headerIcon: panel.querySelector(".details-header ha-state-icon") };
+    this._updateDetails(true);
+    (rows[0]?.main || panel.querySelector(".close")).focus();
+  }
+
+  /** One entity in the list: opens the entity, with a switch or button for its action. */
+  _detailRow(list, entityId, deviceName) {
+    const row = document.createElement("div");
+    row.className = "row";
+
+    const main = document.createElement("button");
+    main.className = "row-main";
+    main.innerHTML = `<ha-state-icon></ha-state-icon><span class="row-name"></span><span class="row-state"></span>`;
+    main.querySelector(".row-name").textContent = this._entityName(entityId, deviceName);
+    main.addEventListener("click", () => this._moreInfo(entityId));
+    row.appendChild(main);
+
+    const service = MAIN_ACTIONS[domainOf(entityId)];
+    let action = null;
+    if (service === "toggle") {
+      action = document.createElement("button");
+      action.className = "switch";
+      action.setAttribute("role", "switch");
+    } else if (service) {
+      action = document.createElement("button");
+      action.className = "action";
+      action.innerHTML = `<ha-icon icon="${ACTION_ICONS[service]}"></ha-icon>`;
+    }
+    if (action) {
+      action.addEventListener("click", () => this._callAction(entityId, service));
+      row.appendChild(action);
+    }
+
+    list.appendChild(row);
+    return { entityId, row, main, action, service, icon: main.querySelector("ha-state-icon"), state: main.querySelector(".row-state"), stateObj: undefined };
+  }
+
+  /** Applies the current states to the open list. */
+  _updateDetails(force = false) {
+    const details = this._details;
+    const hass = this._hass;
+    if (!details || !hass) return;
+
+    const main = hass.states[details.marker.entityId];
+    details.headerIcon.hass = hass;
+    details.headerIcon.stateObj = main;
+
+    for (const row of details.rows) {
+      const stateObj = hass.states[row.entityId];
+      if (!force && stateObj === row.stateObj) continue;
+      row.stateObj = stateObj;
+
+      const unavailable = isUnavailable(stateObj);
+      const state = stateObj ? (hass.formatEntityState ? hass.formatEntityState(stateObj) : stateObj.state) : "not found";
+      const name = this._entityName(row.entityId, this._deviceName(details.marker));
+      row.icon.hass = hass;
+      row.icon.stateObj = stateObj;
+      if (!stateObj) row.icon.icon = "mdi:help-circle-outline";
+      row.icon.style.color = markerColor(stateObj);
+      row.state.textContent = state;
+      row.row.classList.toggle("unavailable", unavailable);
+      row.main.setAttribute("aria-label", `${name}: ${state}`);
+
+      if (row.action) {
+        row.action.disabled = unavailable;
+        const label = row.service === "toggle" ? `Toggle ${name}` : `${name}: ${row.service.replace(/_/g, " ")}`;
+        row.action.title = label;
+        row.action.setAttribute("aria-label", label);
+      }
+      if (row.service === "toggle") {
+        const on = !unavailable && ACTIVE_STATES.has(stateObj.state);
+        row.action.setAttribute("aria-checked", String(on));
+        row.action.style.setProperty("--switch-color", markerColor(stateObj));
+      }
+    }
+  }
+
+  _closeDetails(restoreFocus = true) {
+    const details = this._details;
+    if (!details) return;
+    this._details = null;
+    details.panel.remove();
+    details.backdrop.remove();
+    if (restoreFocus && details.marker.element.isConnected) details.marker.element.focus();
   }
 
   /** Applies the current states to the markers and room highlights, only where they changed. */
@@ -584,17 +997,18 @@ class FloorPlanCardBase extends HTMLElement {
       marker.stateObj = stateObj;
 
       const color = markerColor(stateObj);
-      const name = stateObj?.attributes.friendly_name || marker.entityId;
+      const name = this._deviceName(marker) || stateObj?.attributes.friendly_name || marker.entityId;
       const state = stateObj
         ? hass.formatEntityState ? hass.formatEntityState(stateObj) : stateObj.state
         : "not found";
       const domain = marker.entityId.split(".")[0];
+      const more = marker.grouped && marker.detailCount > 1 ? `\nHold for all ${marker.detailCount} entities` : "";
 
       marker.element.style.setProperty("--marker-color", color);
       marker.element.classList.toggle("active", !isUnavailable(stateObj) && ACTIVE_STATES.has(stateObj.state));
       marker.element.classList.toggle("unavailable", isUnavailable(stateObj));
-      marker.element.title = `${name}: ${state}`;
-      marker.element.setAttribute("aria-label", `${name}: ${state}`);
+      marker.element.title = `${name}: ${state}${more}`;
+      marker.element.setAttribute("aria-label", `${name}: ${state}${more.replace("\n", ". ")}`);
 
       marker.icon.hass = hass;
       marker.icon.stateObj = stateObj;
@@ -609,7 +1023,8 @@ class FloorPlanCardBase extends HTMLElement {
       marker.value.textContent = value;
       changed = true;
     }
-    if (changed) this._markersChanged(layout);
+    this._markersChanged(layout, changed);
+    this._updateDetails(force);
     this._updateReadings();
 
     const headsetRooms = this._headsetRooms();
@@ -633,7 +1048,7 @@ class FloorPlanCardBase extends HTMLElement {
     const systemUnit = this._hass.config?.unit_system?.temperature;
 
     const readings = Object.fromEntries(Object.keys(OVERLAYS).map((kind) => [kind, []]));
-    for (const entity of plan.entities || []) {
+    for (const entity of this._placements) {
       const stateObj = this._hass.states[entity.id];
       if (!stateObj || !Array.isArray(entity.position)) continue;
       const [x, , z] = entity.position;
@@ -761,7 +1176,6 @@ class FloorPlanCard extends FloorPlanCardBase {
   _renderPlan(container, plan) {
     const heading = Number(plan.heading) || 0;
     const angle = this._config.north_up ? heading : Number(this._config.rotation) || 0;
-    const hidden = this._hiddenEntities();
 
     const rooms = plan.rooms.map((room) => ({
       name: room.name,
@@ -774,12 +1188,10 @@ class FloorPlanCard extends FloorPlanCardBase {
         .map((side) => side.map((p) => rotate([p[0], p[2]], angle))),
     );
 
-    const entities = (plan.entities || [])
-      .filter((entity) => !hidden.has(entity.id))
-      .map((entity) => ({
-        id: entity.id,
-        point: rotate([entity.position[0], entity.position[2]], angle),
-      }));
+    const entities = this._markerGroups().map((group) => ({
+      group,
+      point: rotate([group.position[0], group.position[2]], angle),
+    }));
 
     // Bounds of everything drawn
     const all = [...rooms.flatMap((r) => r.points), ...entities.map((e) => e.point)];
@@ -822,7 +1234,7 @@ class FloorPlanCard extends FloorPlanCardBase {
 
     this._layout = {
       box: { minX, minY, width, height },
-      placed: entities.map((entity) => ({ marker: this._addMarker(container, entity.id), point: entity.point })),
+      placed: entities.map((entity) => ({ marker: this._addMarker(container, entity.group), point: entity.point })),
     };
     this._spreadMarkers(this._layout.placed, this._layout.box);
   }
@@ -831,7 +1243,7 @@ class FloorPlanCard extends FloorPlanCardBase {
     if (this._layout) this._spreadMarkers(this._layout.placed, this._layout.box);
   }
 
-  _markersChanged(layout) {
+  _markersChanged(layout, _changed) {
     if (layout) this._resized();
   }
 
@@ -945,7 +1357,6 @@ class FloorPlan3DCard extends FloorPlanCardBase {
 
   _renderPlan(container, plan) {
     const heading = Number(plan.heading) || 0;
-    const hidden = this._hiddenEntities();
     const doors = plan.doors || [];
 
     const rooms = plan.rooms.map((room) => ({
@@ -973,9 +1384,9 @@ class FloorPlan3DCard extends FloorPlanCardBase {
       });
     });
 
-    const entities = (plan.entities || [])
-      .filter((entity) => !hidden.has(entity.id))
-      .map((entity) => ({ id: entity.id, position: entity.position }));
+    const entities = this._markerGroups();
+    // Every light shown lights up its room, also the ones on a device's marker.
+    this._lightPlacements = this._visiblePlacements().filter((p) => domainOf(p.id) === "light");
 
     // The view turns around the middle of the plan.
     const floor = [...rooms.flatMap((r) => r.points), ...entities.map((e) => [e.position[0], e.position[2]])];
@@ -1038,9 +1449,7 @@ class FloorPlan3DCard extends FloorPlanCardBase {
       for (const room of rooms) this._addRoomLabel(container, room.name);
     }
 
-    for (const entity of entities) {
-      this._addMarker(container, entity.id).position = entity.position;
-    }
+    for (const entity of entities) this._addMarker(container, entity);
 
     this._listen(container);
     this._draw();
@@ -1295,8 +1704,9 @@ class FloorPlan3DCard extends FloorPlanCardBase {
   }
 
   /** Redrawn when a light changes, as it lights up its room. */
-  _markersChanged(layout) {
-    const key = JSON.stringify(this._markers.map((marker) => lightGlow(marker.stateObj)));
+  _markersChanged(layout, _changed) {
+    const states = this._hass?.states || {};
+    const key = JSON.stringify((this._lightPlacements || []).map((p) => lightGlow(states[p.id])));
     if (!layout && key === this._lightsKey) return;
     this._lightsKey = key;
     this._scheduleDraw();
@@ -1371,10 +1781,10 @@ class FloorPlan3DCard extends FloorPlanCardBase {
     const lights =
       this._config.show_lighting === false
         ? []
-        : this._markers.flatMap((marker) => {
-            const glow = lightGlow(marker.stateObj);
+        : (this._lightPlacements || []).flatMap((placement) => {
+            const glow = lightGlow(this._hass?.states[placement.id]);
             if (!glow) return [];
-            const [x, y, z] = marker.position;
+            const [x, y, z] = placement.position;
             return [{
               glow,
               room: g.rooms.findIndex((room) => insidePolygon([x, z], room.points)),
@@ -1594,7 +2004,8 @@ FloorPlan3DCard.styles = `
 
 const BASE_STYLES = `
   :host { display: block; }
-  .content { padding: 12px 16px 16px; }
+  /* The device list opens over it */
+  .content { position: relative; padding: 12px 16px 16px; }
   ha-card:not([header]) .content { padding-top: 16px; }
   .message {
     color: var(--secondary-text-color);
@@ -1681,6 +2092,151 @@ const BASE_STYLES = `
     font: inherit;
     color: inherit;
     z-index: 2;
+    /* Holding a marker lists its device's entities, not the browser's menu */
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .bubble { position: relative; }
+  .count {
+    position: absolute;
+    top: -5px;
+    right: -7px;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 3px;
+    box-sizing: border-box;
+    border-radius: 7px;
+    font-size: 9px;
+    font-weight: 600;
+    line-height: 14px;
+    text-align: center;
+    color: var(--primary-text-color);
+    background: var(--card-background-color, #fff);
+    box-shadow: 0 0 0 1px var(--divider-color, rgba(0, 0, 0, 0.2));
+  }
+  .count:empty { display: none; }
+  .details-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 2000;
+    border-radius: var(--ha-card-border-radius, 12px);
+    background: color-mix(in srgb, var(--card-background-color, #fff) 45%, transparent);
+  }
+  .details {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 2001;
+    display: flex;
+    flex-direction: column;
+    width: min(340px, calc(100% - 16px));
+    max-height: calc(100% - 16px);
+    box-sizing: border-box;
+    border-radius: 12px;
+    background: var(--card-background-color, #fff);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
+    overflow: hidden;
+  }
+  .details-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 6px 8px 14px;
+    border-bottom: 1px solid var(--divider-color, rgba(0, 0, 0, 0.12));
+  }
+  .details-title { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .details-title .name {
+    font-weight: 500;
+    color: var(--primary-text-color);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .details-title .room { font-size: 12px; color: var(--secondary-text-color); }
+  .close, .action {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    border: none;
+    border-radius: 50%;
+    background: none;
+    color: var(--secondary-text-color);
+    cursor: pointer;
+    --mdc-icon-size: 20px;
+  }
+  .close:hover, .action:hover { background: var(--secondary-background-color, #f5f5f5); }
+  .details-list { overflow-y: auto; padding: 4px 0 6px; }
+  .section {
+    padding: 10px 14px 2px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--secondary-text-color);
+  }
+  .row { display: flex; align-items: center; gap: 4px; padding-right: 10px; }
+  .row-main {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 8px 6px 8px 14px;
+    border: none;
+    background: none;
+    font: inherit;
+    font-size: 14px;
+    color: var(--primary-text-color);
+    text-align: left;
+    cursor: pointer;
+  }
+  .row-main:hover { background: var(--secondary-background-color, #f5f5f5); }
+  .row-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row-state {
+    flex: none;
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    color: var(--secondary-text-color);
+  }
+  .row.unavailable .row-name { color: var(--secondary-text-color); }
+  .switch {
+    position: relative;
+    flex: none;
+    width: 36px;
+    height: 20px;
+    margin: 0 4px;
+    border: none;
+    border-radius: 10px;
+    background: var(--divider-color, rgba(0, 0, 0, 0.2));
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+  .switch::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--card-background-color, #fff);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+    transition: transform 0.2s;
+  }
+  .switch[aria-checked="true"] {
+    background: var(--switch-color, var(--primary-color));
+  }
+  .switch[aria-checked="true"]::after { transform: translateX(16px); }
+  .switch:disabled, .action:disabled { opacity: 0.4; cursor: default; }
+  .row-main:focus-visible, .close:focus-visible, .action:focus-visible, .switch:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: -2px;
   }
   .marker:focus-visible { outline: none; }
   .marker:focus-visible .bubble { box-shadow: 0 0 0 3px var(--primary-color); }
@@ -1761,6 +2317,7 @@ const DEFAULTS_2D = {
   show_room_names: true,
   show_headsets: true,
   overlay: "none",
+  group_devices: true,
 };
 const DEFAULTS_3D = { ...DEFAULTS_2D, rotation: 30, pitch: 55, aspect_ratio: 1.333, show_lighting: true };
 
@@ -1775,6 +2332,7 @@ const EDITOR_LABELS = {
   show_headsets: "Headsets",
   show_lighting: "Lighting",
   overlay: "Map",
+  group_devices: "Group by device",
   hide_entities: "Hide entities",
 };
 
@@ -1787,6 +2345,7 @@ const EDITOR_HELPERS = {
   show_headsets: "Highlight the rooms a headset is in.",
   show_lighting: "Lights that are on light up their room in their color.",
   overlay: "Map shown at first, from the temperature and humidity sensors placed in the rooms. It can be switched below the plan.",
+  group_devices: "One marker per device: click runs its main action, hold or right-click lists all its entities.",
   hide_entities: "Entities placed in the headset not to show on the plan.",
 };
 
@@ -1849,7 +2408,7 @@ class FloorPlanCardEditorBase extends HTMLElement {
 
     try {
       const data = await this._hass.callWS({ type: "immersive_home/floor_plan/get" });
-      const ids = (data?.floor_plan?.entities || []).map((entity) => entity.id);
+      const ids = data?.floor_plan ? planPlacements(data.floor_plan).map((placement) => placement.id) : [];
       this._planEntities = [...new Set(ids)];
     } catch {
       // No integration or no floor plan yet: any entity can be picked
@@ -1893,6 +2452,7 @@ class FloorPlanCardEditorBase extends HTMLElement {
           },
         },
       },
+      { name: "group_devices", selector: { boolean: {} } },
       {
         type: "grid",
         name: "",

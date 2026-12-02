@@ -63,7 +63,9 @@ Both cards:
 
 - show lights that are on in their colour, and other active devices in Home Assistant's active colour,
 - show sensor values under their markers,
-- open the entity's details when you click a marker,
+- show one marker per device: a device card placed in the app is one marker, and so are the entities of one device placed in the same room. The number on a marker is how many entities the device has,
+- run the device's main action when you click its marker: toggle a light, switch, fan or cover, play or pause media, press a button, run a scene or script. Other devices (locks, alarms, climate, sensors, ...) open their details instead, so nothing is unlocked by accident,
+- list all entities of the device with their switches when you hold a marker, right-click it or press the context menu key. Click an entity in the list for its details,
 - highlight the rooms a headset is in,
 - push markers that would overlap apart and draw a line to their real position,
 - can colour the rooms by **temperature** or **humidity**, using the temperature and humidity sensors and climate entities placed in each room. The scales are 16–30 °C and 20–80 %, the same as in the app's [Map View](/getting-started/map-view). Switch between the maps with the buttons below the plan.
@@ -79,6 +81,7 @@ show_compass: true
 show_room_names: true
 show_headsets: true    # highlight the rooms a headset is in
 overlay: none          # none, temperature or humidity
+group_devices: true    # one marker per device; false: one per entity, click opens it
 hide_entities: []      # placed entities not to show
 ```
 

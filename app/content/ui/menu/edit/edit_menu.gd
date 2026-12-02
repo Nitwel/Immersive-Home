@@ -24,6 +24,9 @@ const CHIP_PADDING = 0.014
 const CHIPS_WIDTH = 0.38
 const TITLE_FONT = 13
 const SUBTITLE_FONT = 8
+const PLACE_DEVICE_SIZE = Vector3(0.05, 0.022, 0.01)
+## Most columns a new device card starts with.
+const DEVICE_CARD_MAX_COLUMNS = 3
 
 @onready var search_input: Input3D = $Input
 @onready var chips_root: Node3D = $Chips
@@ -48,6 +51,7 @@ var _chip_buttons := {}
 var _device_items := {}
 var _entity_rows := {}
 var _area_picked := false
+var place_device_button: Button3D
 
 func _ready():
 	## Devices with at least one placeable entity, as DeviceUtils.device_view()
@@ -140,6 +144,12 @@ func _ready():
 		var ids={}
 		for entity in Store.house.state.entities:
 			ids[entity["id"]]=true
+			# Entities shown inside a device card count as placed too
+			var options=entity.get("options", {})
+			if typeof(options) == TYPE_DICTIONARY:
+				for child in options.get("children", []):
+					if typeof(child) == TYPE_DICTIONARY&&child.has("id"):
+						ids[child["id"]]=true
 		return ids
 	)
 
@@ -242,6 +252,17 @@ func _ready():
 		entity_page.value=0
 	)
 
+	place_device_button=ButtonScene.instantiate()
+	place_device_button.size=PLACE_DEVICE_SIZE
+	place_device_button.font_size=SUBTITLE_FONT
+	place_device_button.label="Place all"
+	place_device_button.position=Vector3(ENTITY_SIZE.x - PLACE_DEVICE_SIZE.x / 2, -0.106, 0)
+	$Detail.add_child(place_device_button)
+	place_device_button.on_button_up.connect(func():
+		if current_device.value != null:
+			place_device(current_device.value)
+	)
+
 	R.effect(func(_arg):
 		var device=current_device.value
 		var searching=!words.value.is_empty()
@@ -270,11 +291,14 @@ func _ready():
 			empty="No devices in this room."
 
 		var offset=0.026 if with_back else 0.0
+		var with_place=device != null
+		var text_width=ENTITY_SIZE.x - offset - ((PLACE_DEVICE_SIZE.x + 0.006) if with_place else 0.0)
 		_set_shown(back_button, with_back)
+		_set_shown(place_device_button, with_place)
 		detail_title.position.x=offset
 		detail_subtitle.position.x=offset
-		detail_title.text=DeviceUtils.fit_text(title, TITLE_FONT, ENTITY_SIZE.x - offset)
-		detail_subtitle.text=DeviceUtils.fit_text(subtitle, SUBTITLE_FONT, ENTITY_SIZE.x - offset)
+		detail_title.text=DeviceUtils.fit_text(title, TITLE_FONT, text_width)
+		detail_subtitle.text=DeviceUtils.fit_text(subtitle, SUBTITLE_FONT, text_width)
 		empty_label.text=empty
 		empty_label.visible=empty != ""
 	)
@@ -311,9 +335,23 @@ const GHOST_SIZE = 0.07
 var _drag = null
 
 func _on_grab_down(event: EventPointer):
-	var row = _row_from(event.target)
-	if row == null||!row.supported||_drag != null:
+	var source = _drag_source(event.target)
+	if source == null||_drag != null:
 		return
+
+	var ghost_icon: String
+	var place: Callable
+
+	if source.get_script() == EntityRow:
+		if !source.supported:
+			return
+		var entity_id = source.entity_id
+		ghost_icon = EntityFactory.get_entity_icon(DeviceUtils.domain_of(entity_id))
+		place = func(at): place_entity(entity_id, at)
+	else:
+		var device = source.device
+		ghost_icon = device["icon"]
+		place = func(at): place_device(device, at)
 
 	# Keep the menu itself from being moved by this grab
 	event.bubbling = false
@@ -322,10 +360,10 @@ func _on_grab_down(event: EventPointer):
 	var distance = origin.distance_to(event.ray.get_collision_point()) - 0.05
 
 	_drag = {
-		"entity_id": row.entity_id,
+		"place": place,
 		"initiator": event.initiator,
 		"distance": max(distance, 0.1),
-		"ghost": _create_ghost(row),
+		"ghost": _create_ghost(ghost_icon, source.display_name),
 		"valid": false,
 	}
 	EventSystem.on_action_value.connect(_on_drag_action)
@@ -346,7 +384,7 @@ func _on_grab_up(event: EventPointer):
 	_end_drag()
 
 	if drag["valid"]:
-		place_entity(drag["entity_id"], drag["position"])
+		drag["place"].call(drag["position"])
 
 func _on_drag_action(event: EventAction):
 	if _drag == null||event.name != "primary"||event.initiator != _drag["initiator"]:
@@ -378,7 +416,7 @@ func _end_drag():
 		_drag["ghost"].queue_free()
 	_drag = null
 
-func _create_ghost(row) -> Node3D:
+func _create_ghost(icon_text: String, display_name: String) -> Node3D:
 	var ghost = Node3D.new()
 
 	var panel = PanelScene.instantiate()
@@ -388,12 +426,12 @@ func _create_ghost(row) -> Node3D:
 	ghost.add_child(panel)
 
 	var icon = DeviceUtils.make_label(44, 1.0, HORIZONTAL_ALIGNMENT_CENTER, true)
-	icon.text = EntityFactory.get_entity_icon(DeviceUtils.domain_of(row.entity_id))
+	icon.text = icon_text
 	icon.position = Vector3(0, 0, 0.001)
 	ghost.add_child(icon)
 
 	var title = DeviceUtils.make_label(10, 1.0, HORIZONTAL_ALIGNMENT_CENTER)
-	title.text = DeviceUtils.fit_text(row.display_name, 10, 0.16)
+	title.text = DeviceUtils.fit_text(display_name, 10, 0.16)
 	title.position = Vector3(0, -GHOST_SIZE / 2 - 0.01, 0.001)
 	ghost.add_child(title)
 
@@ -406,9 +444,10 @@ func _create_ghost(row) -> Node3D:
 	parent.add_child(ghost)
 	return ghost
 
-func _row_from(node):
+## The entity row or device item [param node] belongs to, if any.
+func _drag_source(node):
 	while node != null&&node != self:
-		if node.get_script() == EntityRow:
+		if node.get_script() == EntityRow||node.get_script() == DeviceItem:
 			return node
 		node = node.get_parent()
 	return null
@@ -435,6 +474,32 @@ func place_entity(entity_id: String, at=null):
 
 	spawn_sound.play()
 	return entity
+
+## Spawns a device card holding every placeable entity of [param device] (a
+## DeviceUtils.device_view()), main entity first. Returns the card or null.
+func place_device(device: Dictionary, at=null):
+	var children = []
+	for entity in device["entities"]:
+		if EntityFactory.is_supported(entity["id"]):
+			if entity["id"] == device["main_entity"]:
+				children.push_front({"id": entity["id"]})
+			else:
+				children.append({"id": entity["id"]})
+
+	var card = place_entity("device_card." + device["id"], at)
+	if card == null:
+		return null
+
+	card.set_options({
+		"title": device["name"],
+		"icon": device["icon"],
+		"columns": clampi(ceili(sqrt(children.size())), 1, DEVICE_CARD_MAX_COLUMNS),
+		"children": children,
+	})
+
+	# create_entity saved before the card knew its children
+	App.house.save_all_entities()
+	return card
 
 func _select_area(key: String):
 	if search.value != "":
@@ -596,6 +661,6 @@ func _untracked(callable: Callable):
 
 func _notification(what):
 	if what == NOTIFICATION_PREDELETE:
-		for node in [back_button, device_pagination, entity_pagination]:
+		for node in [back_button, place_device_button, device_pagination, entity_pagination]:
 			if is_instance_valid(node)&&node.get_parent() == null:
 				node.free()

@@ -1,3 +1,23 @@
+## Bounds of what [param node] draws (its visible meshes, labels and sprites) in its
+## own space, or null if it draws nothing. Collision shapes are often smaller than
+## what an entity draws (sliders, labels), so the visuals are measured. Nodes in
+## [param skip] are left out with their children.
+static func get_visible_bounds(node: Node3D, skip: Array = []):
+	var to_node = node.global_transform.affine_inverse()
+	var result = null
+	var stack: Array = node.get_children()
+	while !stack.is_empty():
+		var child = stack.pop_back()
+		if skip.has(child) || (child is Node3D && !child.visible):
+			continue
+		if child is VisualInstance3D:
+			var box: AABB = child.get_aabb()
+			if box.size.length() > 0.0001 && box.size.length() < 5.0:
+				box = (to_node * child.global_transform) * box
+				result = box if result == null else result.merge(box)
+		stack.append_array(child.get_children())
+	return result
+
 static func get_bounding_box_2d(points) -> Rect2:
 	if points.size() == 0:
 		return Rect2()

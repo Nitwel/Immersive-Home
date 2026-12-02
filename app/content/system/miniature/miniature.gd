@@ -186,28 +186,26 @@ func _in_sensor_unit(value_range: Vector2) -> Vector2:
 func get_sensor_data():
 	var data_list = []
 
-	for room in App.house.get_rooms():
-		for entity in room.get_node("Entities").get_children():
-			if entity is SensorEntity:
-				var sensor = entity as SensorEntity
-				var data = sensor.get_sensor_data(heatmap_type_strings[heatmap_type.value])
-				if data == null:
-					continue
+	for entity in App.house.get_all_entities():
+		if entity is SensorEntity:
+			var sensor = entity as SensorEntity
+			var data = sensor.get_sensor_data(heatmap_type_strings[heatmap_type.value])
+			if data == null:
+				continue
 
-				var sensor_pos = App.house.to_local(sensor.global_position)
+			var sensor_pos = App.house.to_local(sensor.global_position)
 
-				data_list.append(Vector4(sensor_pos.x, sensor_pos.y, sensor_pos.z, float(data)))
+			data_list.append(Vector4(sensor_pos.x, sensor_pos.y, sensor_pos.z, float(data)))
 
 	return data_list
 
 func get_sensor_unit():
-	for room in App.house.get_rooms():
-		for entity in room.get_node("Entities").get_children():
-			if entity is SensorEntity:
-				var sensor = entity as SensorEntity
-				var sensor_unit = sensor.get_sensor_unit(heatmap_type_strings[heatmap_type.value])
-				if sensor_unit != null:
-					return sensor_unit
+	for entity in App.house.get_all_entities():
+		if entity is SensorEntity:
+			var sensor = entity as SensorEntity
+			var sensor_unit = sensor.get_sensor_unit(heatmap_type_strings[heatmap_type.value])
+			if sensor_unit != null:
+				return sensor_unit
 
 	return ""
 

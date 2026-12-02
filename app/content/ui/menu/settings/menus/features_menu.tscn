@@ -69,6 +69,22 @@ font_size = 18
 outline_size = 0
 horizontal_alignment = 0
 
+[node name="Snapping" parent="." instance=ExtResource("1_52ufi")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.19, -0.18, 0)
+label = "grid_on"
+icon = true
+toggleable = true
+
+[node name="LabelSnapping" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.02, -0.18, 0)
+pixel_size = 0.001
+render_priority = 15
+outline_render_priority = 14
+text = "Snap Entities: "
+font_size = 18
+outline_size = 0
+horizontal_alignment = 0
+
 [node name="LabelCursor" type="Label3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.02, -0.13, 0)
 pixel_size = 0.001

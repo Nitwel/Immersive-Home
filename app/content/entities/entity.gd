@@ -1,5 +1,7 @@
 extends StaticBody3D
 
+const EntitySnapping = preload ("res://lib/utils/entity_snapping.gd")
+
 var camera_follower: CameraFollower
 
 @export var entity_id: String
@@ -21,6 +23,8 @@ func _ready():
 	)
 
 	if movable:
+		# Lines up with the other entities and the walls while moved
+		movable.snapping = EntitySnapping.new()
 		movable.on_moved.connect(func():
 			App.house.save_all_entities()
 		)

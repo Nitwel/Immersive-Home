@@ -10,6 +10,9 @@ signal on_moved()
 @export var lock_rotation: bool = false
 @export var restrict_movement: Callable
 @export var disabled: bool = false
+## Snaps the parent into line while moved with one hand, e.g. EntitySnapping: an
+## object with begin(node), snap(transform) -> transform, clear_guides() and end().
+var snapping = null
 
 var initiator = null
 var initiator2 = null
@@ -37,6 +40,8 @@ func reset():
 	get_parent().global_transform = initial_global_transform
 	initiator = null
 	initiator2 = null
+	if snapping != null:
+		snapping.end()
 	if EventSystem.on_action_value.is_connected(_on_action_value):
 		EventSystem.on_action_value.disconnect(_on_action_value)
 	on_moved.emit()
@@ -71,6 +76,10 @@ func _on_grab_down(event: EventPointer):
 		initial_up = -initiator.node.global_transform.basis.z.normalized() * distances.x
 		initial_transform = get_parent().global_transform
 
+		# Scaling with two hands doesn't snap
+		if snapping != null:
+			snapping.clear_guides()
+
 		return
 
 	distances.x = event.ray.get_collision_point().distance_to(event.ray.global_position)
@@ -81,6 +90,9 @@ func _on_grab_down(event: EventPointer):
 
 	_update_relative_transform()
 	initial_global_transform = get_parent().global_transform
+
+	if snapping != null:
+		snapping.begin(get_parent())
 
 	if lock_rotation:
 		initial_point = get_parent().to_local(event.ray.get_collision_point())
@@ -110,6 +122,10 @@ func _on_grab_move(event: EventPointer):
 	if lock_rotation:
 		get_parent().global_transform = TransformTools.rotate_around_point(get_parent().global_transform, get_parent().to_global(initial_point), initial_rotation - get_parent().global_rotation)
 
+	# The hand's transform is snapped anew each frame, so the snap lets go when moved further.
+	if snapping != null:
+		get_parent().global_transform = snapping.snap(get_parent().global_transform)
+
 	if restrict_movement:
 		get_parent().global_position = restrict_movement.call(get_parent().global_position)
 	on_move.emit(get_parent().global_position, get_parent().global_rotation)
@@ -128,9 +144,16 @@ func _on_grab_up(event: EventPointer):
 		else:
 			initiator = null
 			initiator2 = null
+			if snapping != null:
+				snapping.end()
 			on_moved.emit()
 			if EventSystem.on_action_value.is_connected(_on_action_value):
 				EventSystem.on_action_value.disconnect(_on_action_value)
+
+func _exit_tree():
+	# Deleted while moved (the trash bin): don't leave the guides behind.
+	if snapping != null:
+		snapping.end()
 
 func _get_first_ray_point():
 	if initiator == null:

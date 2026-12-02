@@ -180,6 +180,16 @@ func get_rooms_aabb():
 func get_rooms():
 	return rooms.get_children()
 
+## Every placed entity, including the ones shown inside device cards.
+func get_all_entities() -> Array:
+	var result = []
+	for room in get_rooms():
+		for entity in room.get_node("Entities").get_children():
+			result.append(entity)
+			if entity.has_method("get_child_entities"):
+				result.append_array(entity.get_child_entities())
+	return result
+
 func create_entity(entity_id: String, entity_position: Vector3, type=null):
 	var room = find_room_at(entity_position)
 
