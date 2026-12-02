@@ -32,6 +32,10 @@ export default {
                     link: '/getting-started/map-view'
                 },
                 {
+                    text: 'Locating Phones and Watches',
+                    link: '/getting-started/locating-devices'
+                },
+                {
                     text: 'Voice Assistant',
                     link: '/getting-started/voice-assistant'
                 },
