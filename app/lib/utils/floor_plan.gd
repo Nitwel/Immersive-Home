@@ -21,9 +21,13 @@ extends Object
 ##   heading: float, compass bearing in degrees (clockwise from north) the -Z axis points to
 ##   rooms: [{name, height, polygon: [[x, z], ...]}]
 ##   doors: [{id, rooms: [room1, room2], room1: [[x, y, z], [x, y, z]], room2: [[x, y, z], [x, y, z]]}]
-##   entities: [{id, room, interface, position: [x, y, z], rotation: [x, y, z], scale, options?}]
+##   entities: [{id, room, interface, position: [x, y, z], rotation: [x, y, z], scale, options?, children?}]
 ##     rotation is an Euler rotation in YXZ order, so rotation[1] is the yaw.
 ##     options are the widget's settings (VariantSerializer format).
+##     Device cards (id "device_card.<device id>") show several entities of one device
+##     at their position: children lists their entity ids, the device's main entity
+##     first. Only for readers (the Home Assistant cards), apply() ignores it: the
+##     card's options hold the children.
 ##   reference: [[x, y, z], [x, y, z]], the two corners of the align reference
 ##   qr?: {text, position: [x, y, z], rotation: [x, y, z]}, the linked QR code, see house_qr.gd
 ## Version 1 had no options, reference and qr, and its frame followed the align
@@ -114,6 +118,9 @@ static func build(state) -> Dictionary:
 
 		if entity.get("options") is Dictionary&&not entity.options.is_empty():
 			data["options"] = VariantSerializer.stringify_value(entity.options)
+
+			if entity.options.has("children"):
+				data["children"] = _child_ids(entity.options["children"])
 
 		entities.append(data)
 
@@ -224,6 +231,16 @@ static func _get_heading(state, frame: Transform3D) -> float:
 static func _get_turn(frame: Transform3D) -> float:
 	var forward := -frame.basis.z
 	return rad_to_deg(Vector3.FORWARD.signed_angle_to(forward, Vector3.UP))
+
+## The entity ids of a device card's children (see device_card.gd), in its order.
+static func _child_ids(children) -> Array:
+	var ids = []
+	if typeof(children) != TYPE_ARRAY:
+		return ids
+	for child in children:
+		if typeof(child) == TYPE_DICTIONARY&&child.has("id"):
+			ids.append(str(child["id"]))
+	return ids
 
 static func _point(value: Vector3) -> Array:
 	return [_round(value.x), _round(value.y), _round(value.z)]

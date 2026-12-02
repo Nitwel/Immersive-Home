@@ -9,6 +9,7 @@ const AlignReference = preload ("./align_reference.gd")
 const HouseAnchor = preload ("./house_anchor.gd")
 const HouseQr = preload ("./house_qr.gd")
 const FloorPlan = preload ("res://lib/utils/floor_plan.gd")
+const Tracking = preload ("res://content/system/tracking/tracking.gd")
 
 @onready var rooms = $Rooms
 @onready var align_reference: AlignReference = $AlignReference
@@ -19,12 +20,16 @@ var editing_room: RoomType = null
 var loaded = R.state(false)
 var anchor: HouseAnchor = HouseAnchor.new()
 var qr: HouseQr = HouseQr.new()
+## Where the tracked phones and watches are (Bermuda BLE), for the Map View and life size
+var tracking: Tracking = Tracking.new()
 
 func _ready():
 	anchor.name = "HouseAnchor"
 	add_child(anchor)
 	qr.name = "HouseQr"
 	add_child(qr)
+	tracking.name = "Tracking"
+	add_child(tracking)
 
 	Store.house.on_loaded.connect(func():
 		update_house()

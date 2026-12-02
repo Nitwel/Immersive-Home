@@ -3,6 +3,8 @@ extends Node3D
 @onready var voice_assist = $VoiceAssist
 @onready var cursor_options = $CursorOptions
 @onready var snapping = $Snapping
+## Shows tracked phones and watches (Bermuda BLE) life size in the room, see tracking.gd
+@onready var tracked_devices = $TrackedDevices
 
 func _ready():
 	var settings_store = Store.settings.state
@@ -58,3 +60,17 @@ func _ready():
 	)
 
 	R.bind(snapping, "active", settings_store, "snapping")
+
+	tracked_devices.on_button_down.connect(func():
+		settings_store.show_tracked_devices=true
+		Store.settings.save_local()
+	)
+
+	tracked_devices.on_button_up.connect(func():
+		settings_store.show_tracked_devices=false
+		Store.settings.save_local()
+	)
+
+	# One icon for both states, the button's pressed look shows the state: the icon
+	# font's thinning (icons.tres) breaks slashed icons like location_off.
+	R.bind(tracked_devices, "active", settings_store, "show_tracked_devices")

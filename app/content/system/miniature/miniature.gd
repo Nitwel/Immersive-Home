@@ -7,6 +7,7 @@ const humidity_gradient = preload ("./humid_gradient.tres")
 const temperature_gradient = preload ("./temp_gradient.tres")
 const MapOverview = preload ("res://content/system/map_overview/map_overview.gd")
 const Dollhouse = preload ("./dollhouse.gd")
+const FloorPlan = preload ("res://lib/utils/floor_plan.gd")
 
 @onready var body = $Body
 @onready var small_node = $Body/Small
@@ -54,6 +55,8 @@ var _map_overview: MapOverview
 var dollhouse := Dollhouse.new()
 ## What the dollhouse was last built from (a hash), to skip rebuilding it
 var _dollhouse_key = null
+## Whether the dollhouse listens to the tracked phones and watches (tracking.gd)
+var _tracking_connected := false
 
 func _ready():
 	EventSystem.on_action_down.connect(func(action):
@@ -82,6 +85,8 @@ func _ready():
 		if key != _dollhouse_key:
 			_dollhouse_key = key
 			dollhouse.build(Store.house.state.rooms, Store.house.state.doors, Store.house.state.entities, App.house.global_transform.affine_inverse())
+			# Deferred: tracking awaits Home Assistant, which an effect can't.
+			_start_tracking.call_deferred()
 	)
 
 	R.effect(func(_arg):
@@ -130,6 +135,26 @@ func place_on_map(body_transform: Transform3D, model_scale: float, shown: bool, 
 	small_node.visible = shown
 	_map_disc = disc
 	dollhouse.set_view(walls, model_scale, disc)
+
+## Shows the tracked phones and watches (Bermuda BLE, located by Home Assistant) as
+## dots in the dollhouse.
+func _start_tracking():
+	var tracking = App.house.tracking if App.house != null else null
+	if tracking == null:
+		return
+
+	if not _tracking_connected:
+		_tracking_connected = true
+		tracking.estimate_updated.connect(_on_estimate)
+		tracking.estimate_removed.connect(dollhouse.tracked.remove)
+		tracking.reset.connect(dollhouse.tracked.clear)
+
+	tracking.start()
+
+## The estimates are in the floor plan's house frame, the dollhouse is in
+## Store.house's (tracking space) coordinates.
+func _on_estimate(target: String, target_name: String, estimate: Dictionary):
+	dollhouse.tracked.update_estimate(target, target_name, estimate, FloorPlan.get_house_frame(Store.house.state))
 
 ## Takes the rooms off the map again (the Map View closed): hidden.
 func leave_map():

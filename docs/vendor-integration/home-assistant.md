@@ -91,6 +91,8 @@ rotation: 0            # degrees clockwise, when north_up is off
 show_compass: true
 show_room_names: true
 show_headsets: true    # highlight the rooms a headset is in
+show_tracked: true     # phones and watches located with Bermuda BLE, see Locating Phones and Watches
+debug: false           # what the tracking found and what each sensor reads, to check the setup
 overlay: none          # none, temperature or humidity
 group_devices: true    # one marker per device; false: one per entity, click opens it
 hide_entities: []      # placed entities not to show

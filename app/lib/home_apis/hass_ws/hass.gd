@@ -266,6 +266,16 @@ func subscribe_floor_plan(callback: Callable) -> Callable:
 			callback.call(packet.event)
 	)
 
+## Calls [param callback] with where the tracked phones and watches are, see
+## HomeApi.subscribe_tracking. Returns a function that ends the subscription.
+func subscribe_tracking(callback: Callable) -> Callable:
+	return connection.send_subscribe_packet({
+		"type": "immersive_home/tracking/subscribe"
+	}, func(packet: Dictionary):
+		if packet.get("type") == "event"&&packet.get("event") is Dictionary:
+			callback.call(packet.event)
+	)
+
 func get_voice_assistant():
 	return assist_handler
 

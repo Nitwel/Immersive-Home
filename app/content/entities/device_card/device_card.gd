@@ -5,10 +5,15 @@ extends Entity
 ## Saved as a single house entity "device_card.<device id>". Everything inside lives
 ## in its options, see get_options(). The children keep no position of their own,
 ## the grid decides where they go.
+##
+## The card counts as being where the device is (Home Assistant's localization places Bluetooth
+## scanners there). If the device is somewhere else, the settings put a marker at its
+## real location instead, saved as device_offset.
 
 const Entity = preload ("../entity.gd")
 const UI = preload ("../entity_ui.gd")
 const BoundingBoxTools = preload ("res://lib/utils/mesh/bounding_box_tools.gd")
+const DeviceMarker = preload ("./device_marker.gd")
 
 const PADDING = 0.012
 const HEADER_HEIGHT = 0.04
@@ -24,11 +29,24 @@ const CARD_DEPTH = 0.004
 const FALLBACK_SIZE = Vector3(0.05, 0.05, 0.01)
 ## Children size their cards once their state arrives, so the layout is checked regularly.
 const LAYOUT_INTERVAL = 0.25
+const SETTINGS_SIZE = Vector2(0.2, 0.1)
+## Where a new marker appears, from the card: a bit below it.
+const NEW_MARKER_OFFSET = Vector3(0, -0.12, 0.03)
 
 var title := ""
 var device_icon := "widgets"
 var columns := 2
 var collapsed := false
+
+## Where the device really is, if not at the card: offset from the card's position in
+## its unscaled frame, so scaling the card doesn't move it. null: at the card.
+var device_offset = null
+
+var _settings: Node3D
+var _elsewhere_button: Button3D
+var _marker_hint: Label3D
+var _marker: DeviceMarker
+var _marker_line: MeshInstance3D
 
 ## One entry per child as saved: {id, interface?, options?}
 var _children_data: Array = []
@@ -66,9 +84,26 @@ func _ready():
 	_content.name = "Content"
 	add_child(_content)
 
+	_build_settings()
+	_build_marker()
+
+	R.effect(func(_arg):
+		if show_settings.value:
+			if _settings.get_parent() == null:
+				add_child(_settings)
+		elif _settings.get_parent() == self:
+			remove_child(_settings)
+			camera_follower.reset()
+			if App.house != null:
+				App.house.save_all_entities()
+		_update_marker_shown()
+	)
+
 	_rebuild()
 
 func _process(delta):
+	_update_marker()
+
 	_layout_timer -= delta
 	if _layout_timer > 0:
 		return
@@ -90,12 +125,18 @@ func set_options(options):
 		if typeof(data) == TYPE_DICTIONARY && data.has("id"):
 			_children_data.append(data.duplicate(true))
 
+	device_offset = null
+	var offset = options.get("device_offset")
+	if offset is Array && offset.size() == 3:
+		device_offset = Vector3(float(offset[0]), float(offset[1]), float(offset[2]))
+
 	if is_node_ready():
 		_rebuild()
+		_update_marker_shown()
 
 func get_options():
 	_sync_children_data()
-	return {
+	var options = {
 		"version": 1,
 		"title": title,
 		"icon": device_icon,
@@ -103,6 +144,12 @@ func get_options():
 		"collapsed": collapsed,
 		"children": _children_data.duplicate(true),
 	}
+
+	# A plain array, so the floor plan readers (localization, cards) need no parsing.
+	if device_offset != null:
+		options["device_offset"] = [snappedf(device_offset.x, 0.001), snappedf(device_offset.y, 0.001), snappedf(device_offset.z, 0.001)]
+
+	return options
 
 ## The entities shown inside this card, for code that needs every placed entity.
 func get_child_entities() -> Array:
@@ -248,6 +295,99 @@ func _layout():
 	_collapse_button.position = Vector3(width / 2 - PADDING - BUTTON_SIZE / 2, header_y, surface + 0.005)
 	_title_label.position = Vector3(left + 0.024, header_y, surface + 0.001)
 	UI.fit_label(_title_label, title, width - PADDING * 2 - 0.024 - BUTTON_SIZE - 0.006)
+
+	_settings.position = Vector3(width / 2 + 0.01 + SETTINGS_SIZE.x / 2, top - SETTINGS_SIZE.y / 2, surface)
+
+func _build_settings():
+	_settings = Node3D.new()
+	UI.glass(_settings, SETTINGS_SIZE)
+
+	var left = -SETTINGS_SIZE.x / 2 + PADDING
+	var right = SETTINGS_SIZE.x / 2 - 0.02
+	var top = SETTINGS_SIZE.y / 2 - 0.018
+
+	UI.label(_settings, "Device location", 18, Vector3(left, top, 0.001))
+	var close = UI.icon_button(_settings, "close", Vector3(right, top, 0), 0.025)
+	close.on_button_up.connect(func(): show_settings.value = false)
+
+	UI.label(_settings, "Not at this card:", 16, Vector3(left, -0.004, 0.001))
+	_elsewhere_button = UI.icon_button(_settings, "close", Vector3(right, -0.004, 0), 0.025)
+	_elsewhere_button.toggleable = true
+	_elsewhere_button.on_toggled.connect(_set_elsewhere)
+
+	_marker_hint = UI.label(_settings, "Move the marker to the device.", 12, Vector3(left, -0.03, 0.001))
+	_marker_hint.modulate = Color(1, 1, 1, 0.6)
+
+## Where the card rests: while its settings are open, the camera follower holds it in
+## front of the user, the marker stays relative to the card's resting place.
+func _home_frame() -> Transform3D:
+	var home = global_transform
+	if camera_follower != null&&camera_follower.enabled&&camera_follower.initial_transform != null:
+		home = camera_follower.initial_transform
+	return Transform3D(home.basis.orthonormalized(), home.origin)
+
+func _set_elsewhere(elsewhere: bool):
+	if elsewhere == (device_offset != null):
+		return
+
+	if elsewhere:
+		# Next to the card where the user sees it, which is in front of them while
+		# the settings are open.
+		var start = global_transform * NEW_MARKER_OFFSET
+		device_offset = _home_frame().affine_inverse() * start
+	else:
+		device_offset = null
+
+	_update_marker_shown()
+
+func _build_marker():
+	_marker = DeviceMarker.new()
+	add_child(_marker)
+
+	_marker_line = MeshInstance3D.new()
+	_marker_line.top_level = true
+	_marker_line.mesh = ImmediateMesh.new()
+	var material = StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = DeviceMarker.COLOR
+	_marker_line.material_override = material
+	add_child(_marker_line)
+
+## The marker is shown while the settings are open and the device is elsewhere.
+func _update_marker_shown():
+	if _marker == null:
+		return
+
+	var shown = show_settings.value&&device_offset != null
+	UI.set_shown(_marker, shown)
+	_marker_line.visible = shown
+	_marker_hint.visible = device_offset != null
+
+	_elsewhere_button.active = device_offset != null
+	_elsewhere_button.label = "check" if device_offset != null else "close"
+
+## Keeps the marker at the device: it follows the card when the card is placed by
+## code (loading, lining up the house), but not when the user moves the card or the
+## marker, then the offset follows the marker.
+func _update_marker():
+	if device_offset == null||_marker == null||!_marker.visible:
+		return
+
+	var home = _home_frame()
+	var card_grabbed = get_node("Movable").initiator != null
+
+	if _marker.is_grabbed()||card_grabbed:
+		device_offset = home.affine_inverse() * _marker.global_position
+	else:
+		_marker.global_position = home * device_offset
+
+	var line: ImmediateMesh = _marker_line.mesh
+	line.clear_surfaces()
+	line.surface_begin(Mesh.PRIMITIVE_LINES)
+	line.surface_add_vertex(global_position)
+	line.surface_add_vertex(_marker.global_position)
+	line.surface_end()
 
 static func _sum(values: Array) -> float:
 	var total = 0.0

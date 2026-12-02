@@ -41,7 +41,8 @@ Zoomed in, your house is shown as a dollhouse:
 - every room has its own colour and its name, with walls cut away at 1.1 m so you can look inside, and door openings in the walls,
 - **lights** are dots that light up the rooms around them in their colour and brightness. Click one to toggle the light,
 - **door and window sensors** show whether they are open,
-- **temperature sensors** show their reading.
+- **temperature sensors** show their reading,
+- **phones, watches and tags** tracked with Bermuda BLE are live dots, see [Locating Phones and Watches](/getting-started/locating-devices).
 
 ![The dollhouse of an apartment with four rooms, lights glowing, an open window, temperature readings and the temperature map on the floors](/img/map-view-dollhouse.webp)
 
