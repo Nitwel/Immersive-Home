@@ -20,7 +20,9 @@ func _init():
 		"voice_assistant": false,
 		## If the onboarding process has been completed
 		"onboarding_complete": false,
-		"cursor_style": CursorStyle.DEFAULT
+		"cursor_style": CursorStyle.DEFAULT,
+		## If moved entities snap into line with other entities and the walls
+		"snapping": true,
 	})
 
 func clear():
@@ -30,3 +32,4 @@ func clear():
 	self.state.voice_assistant = false
 	self.state.onboarding_complete = false
 	self.state.cursor_style = CursorStyle.DEFAULT
+	self.state.snapping = true

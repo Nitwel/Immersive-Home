@@ -2,6 +2,7 @@ extends Node3D
 
 @onready var voice_assist = $VoiceAssist
 @onready var cursor_options = $CursorOptions
+@onready var snapping = $Snapping
 
 func _ready():
 	var settings_store = Store.settings.state
@@ -45,3 +46,15 @@ func _ready():
 
 	R.bind(voice_assist, "label", button_label)
 	R.bind(voice_assist, "active", settings_store, "voice_assistant")
+
+	snapping.on_button_down.connect(func():
+		settings_store.snapping=true
+		Store.settings.save_local()
+	)
+
+	snapping.on_button_up.connect(func():
+		settings_store.snapping=false
+		Store.settings.save_local()
+	)
+
+	R.bind(snapping, "active", settings_store, "snapping")

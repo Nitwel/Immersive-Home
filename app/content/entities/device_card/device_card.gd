@@ -8,6 +8,7 @@ extends Entity
 
 const Entity = preload ("../entity.gd")
 const UI = preload ("../entity_ui.gd")
+const BoundingBoxTools = preload ("res://lib/utils/mesh/bounding_box_tools.gd")
 
 const PADDING = 0.012
 const HEADER_HEIGHT = 0.04
@@ -166,27 +167,13 @@ func _rebuild():
 	_card_size = Vector3.ZERO
 	_layout()
 
-## Visible bounds of [param child] in its own space. Collision shapes are often
-## smaller than what an entity draws (sliders, labels), so the meshes are measured.
+## Visible bounds of [param child] in its own space.
 ## While its settings are open the child keeps its last bounds, the panel isn't part of it.
 func _measure(child: Node3D) -> AABB:
 	if child.show_settings.value && child.has_meta("card_bounds"):
 		return child.get_meta("card_bounds")
 
-	var to_child = child.global_transform.affine_inverse()
-	var result = null
-	var stack: Array = child.get_children()
-	while !stack.is_empty():
-		var node = stack.pop_back()
-		if node is Node3D && !node.visible:
-			continue
-		if node is VisualInstance3D:
-			var box: AABB = node.get_aabb()
-			if box.size.length() > 0.0001 && box.size.length() < 5.0:
-				box = (to_child * node.global_transform) * box
-				result = box if result == null else result.merge(box)
-		stack.append_array(node.get_children())
-
+	var result = BoundingBoxTools.get_visible_bounds(child)
 	if result == null:
 		result = AABB(-FALLBACK_SIZE / 2, FALLBACK_SIZE)
 	child.set_meta("card_bounds", result)
