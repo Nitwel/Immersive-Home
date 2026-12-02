@@ -54,7 +54,7 @@ size = Vector2(0.04, 0.04)
 script = ExtResource("1_imqs2")
 
 [node name="VoiceAssist" parent="." instance=ExtResource("1_52ufi")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.19, -0.08, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.21, -0.08, 0)
 label = "mic_off"
 icon = true
 toggleable = true
@@ -70,7 +70,7 @@ outline_size = 0
 horizontal_alignment = 0
 
 [node name="Snapping" parent="." instance=ExtResource("1_52ufi")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.19, -0.18, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.21, -0.18, 0)
 label = "grid_on"
 icon = true
 toggleable = true
@@ -86,8 +86,8 @@ outline_size = 0
 horizontal_alignment = 0
 
 [node name="TrackedDevices" parent="." instance=ExtResource("1_52ufi")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.19, -0.23, 0)
-label = "location_off"
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.21, -0.23, 0)
+label = "location_on"
 icon = true
 toggleable = true
 
@@ -112,7 +112,7 @@ outline_size = 0
 horizontal_alignment = 0
 
 [node name="CursorOptions" type="Node3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.17, -0.13, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.19, -0.13, 0)
 script = ExtResource("3_cwu20")
 gap = 0.01
 

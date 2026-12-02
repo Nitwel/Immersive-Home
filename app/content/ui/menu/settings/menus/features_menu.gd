@@ -71,7 +71,6 @@ func _ready():
 		Store.settings.save_local()
 	)
 
+	# One icon for both states, the button's pressed look shows the state: the icon
+	# font's thinning (icons.tres) breaks slashed icons like location_off.
 	R.bind(tracked_devices, "active", settings_store, "show_tracked_devices")
-	R.bind(tracked_devices, "label", R.computed(func(_arg):
-		return "location_on" if settings_store.show_tracked_devices else "location_off"
-	))
