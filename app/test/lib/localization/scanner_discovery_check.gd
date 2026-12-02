@@ -71,7 +71,14 @@ func _ready():
 		],
 	}
 
+	state.entities.append({"id": "device_card.dev_lamp", "room": "Living", "position": Vector3(9, 1, 8), "rotation": Vector3(), "scale": 1.0, "interface": null,
+		"options": {"title": "Lamp", "children": [{"id": "light.lamp"}, {"id": "sensor.lamp_power", "interface": "sensor"}]}})
+
 	var plan = FloorPlan.build(state)
+	var lamp_card = plan.entities.filter(func(entity): return entity.id == "device_card.dev_lamp")[0]
+	_check(lamp_card.get("children") == ["light.lamp", "sensor.lamp_power"], "floor plan lists a device card's children for the Home Assistant cards")
+	_check(!plan.entities.filter(func(entity): return entity.id == "device_card.dev_kitchen")[0].has("children"), "no children on a card without options")
+
 	var scanners = ScannerDiscovery.discover(plan, DEVICES)
 	var by_id = {}
 	for scanner in scanners:

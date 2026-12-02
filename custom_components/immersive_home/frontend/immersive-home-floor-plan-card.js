@@ -102,6 +102,17 @@ const domainPriority = (entityId) => {
 };
 
 /**
+ * The entity ids a device card shows, its main entity first: its children, or for
+ * floor plans saved without them, the ids in its options (each child is {id, ...}).
+ */
+const cardChildren = (entity) => {
+  if (Array.isArray(entity.children)) return entity.children.map(String);
+  const children = entity.options?.children;
+  if (!Array.isArray(children)) return [];
+  return children.filter((child) => child && child.id != null).map((child) => String(child.id));
+};
+
+/**
  * Every entity the plan places, device cards expanded into the entities they show:
  * [{id, position, room, card}], card is the index of the device card in plan.entities.
  */
@@ -110,8 +121,7 @@ const planPlacements = (plan) =>
     if (!Array.isArray(entity.position)) return [];
     const id = String(entity.id);
     if (!id.startsWith(DEVICE_CARD)) return [{ id, position: entity.position, room: entity.room, card: null }];
-    const children = Array.isArray(entity.children) ? entity.children : [];
-    return children.map((child) => ({ id: String(child), position: entity.position, room: entity.room, card: index }));
+    return cardChildren(entity).map((child) => ({ id: child, position: entity.position, room: entity.room, card: index }));
   });
 
 const escapeHtml = (text) =>
