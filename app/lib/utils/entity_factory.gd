@@ -33,6 +33,10 @@ const ImageEntity = preload ("res://content/entities/image/image.tscn")
 const AirQualityEntity = preload ("res://content/entities/air_quality/air_quality.tscn")
 const CalendarEntity = preload ("res://content/entities/calendar/calendar.tscn")
 const TodoEntity = preload ("res://content/entities/todo/todo.tscn")
+const DeviceCard = preload ("res://content/entities/device_card/device_card.tscn")
+
+## Types in SCENES that are not Home Assistant domains, so they can't be placed from an entity id.
+const VIRTUAL_TYPES = ["line_chart", "device_card"]
 
 ## Widget used for each Home Assistant domain. Several domains share a widget when
 ## they behave the same (e.g. input_boolean is a switch, scene/script are pressed once).
@@ -81,6 +85,8 @@ const SCENES = {
 	"todo": TodoEntity,
 	# Not a Home Assistant domain: the history chart of a sensor
 	"line_chart": LineGraphEntity,
+	# Not a Home Assistant domain: all entities of one device, id is "device_card.<device id>"
+	"device_card": DeviceCard,
 }
 
 const ICONS = {
@@ -127,10 +133,11 @@ const ICONS = {
 	"air_quality": "air",
 	"calendar": "calendar_month",
 	"todo": "checklist",
+	"device_card": "widgets",
 }
 
 ## Home Assistant domains that create_entity can turn into an entity widget.
-static var SUPPORTED_DOMAINS: Array = SCENES.keys().filter(func(domain): return domain != "line_chart")
+static var SUPPORTED_DOMAINS: Array = SCENES.keys().filter(func(domain): return !VIRTUAL_TYPES.has(domain))
 
 ## Returns true if entities of this domain (or an entity id like "light.kitchen") can be placed.
 static func is_supported(domain_or_id: String) -> bool:

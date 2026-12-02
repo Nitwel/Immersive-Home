@@ -1,0 +1,13 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://content/entities/device_card/device_card.gd" id="1_script"]
+[ext_resource type="Script" path="res://content/functions/movable.gd" id="2_movable"]
+
+[node name="DeviceCard" type="StaticBody3D"]
+script = ExtResource("1_script")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+
+[node name="Movable" type="Node" parent="."]
+script = ExtResource("2_movable")
+resizable = true

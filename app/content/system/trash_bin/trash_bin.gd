@@ -76,11 +76,12 @@ func _ready():
 		App.house.save_all_entities()
 	)
 
+## The outermost entity containing [param node], so grabbing an entity inside a
+## device card deletes the card it moves with, not just that entity.
 func _get_entity(node: Node):
-	if node is Entity:
-		return node
-
-	if node.get_parent() == null:
-		return null
-
-	return _get_entity(node.get_parent())
+	var found = null
+	while node != null:
+		if node is Entity:
+			found = node
+		node = node.get_parent()
+	return found
