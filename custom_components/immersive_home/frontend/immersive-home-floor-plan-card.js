@@ -164,7 +164,7 @@ const debugPanelHtml = (data, where = "On the 2D card") => {
   for (const scanner of setup.unplaced_scanners || []) {
     checks.push(item("warn", scanner.reason === "no device"
       ? `Bermuda measures to <b>${escapeHtml(scanner.name)}</b>, but no device has that name: renamed after Bermuda created its sensors?`
-      : `<b>${escapeHtml(scanner.name)}</b> isn't placed in the house`));
+      : `<b>${escapeHtml(scanner.name)}</b> isn't placed in the house: place it in the headset, or on the Scanners tab of the Immersive Home page`));
   }
   checks.push(item(setup.tracked?.length ? "ok" : "bad",
     setup.tracked?.length ? `Tracked devices: ${names(setup.tracked)}` : "No tracked devices: no placed scanner has Bermuda distance sensors"));
@@ -3145,11 +3145,16 @@ const PANEL_TAB_KEY = "immersive-home-panel-tab";
 const PANEL_TABS = [
   ["zones", "Zones", "mdi:vector-square"],
   ["rooms", "Rooms", "mdi:floor-plan"],
+  ["scanners", "Scanners", "mdi:bluetooth"],
   ["heatmap", "Heatmap", "mdi:fire"],
   ["setup", "Setup check", "mdi:clipboard-check-outline"],
 ];
 // Seconds between reloads of the heatmap while it is shown
 const HEAT_RELOAD = 60;
+// Seconds between reloads of what the scanners hear while they are shown
+const SCANNERS_RELOAD = 30;
+// How high a scanner is placed, meters, until its height is changed
+const SCANNER_HEIGHT = 1;
 // How far in the page zooms, times the whole plan
 const PANEL_MAX_ZOOM = 12;
 // A new door's width, meters; doors are at least MIN_DOOR_WIDTH (plan_edits.py)
@@ -3240,6 +3245,13 @@ class ImmersiveHomePanel extends HTMLElement {
     this._pendingRevision = null;
     this._selectedDoor = null;
     this._addingDoor = false;
+    // Scanners tab: immersive_home/scanners/list, reloaded while shown
+    this._scanners = null;
+    this._scannersError = null;
+    this._scannersTimer = null;
+    this._selectedScanner = null;
+    this._placing = false;
+    this._scannerHeight = SCANNER_HEIGHT;
   }
 
   set hass(hass) {
@@ -3281,13 +3293,15 @@ class ImmersiveHomePanel extends HTMLElement {
       // The edit made here arrived: show it instead of the shape being edited.
       if (this._pendingRevision !== null && this._revision >= this._pendingRevision) {
         this._pendingRevision = null;
-        if (!this._drag) this._working = null;
+        // A moved scanner stays where it was dropped until the list is loaded again.
+        if (!this._drag && this._working?.scanner === undefined) this._working = null;
       }
       const rooms = (this._plan?.rooms || []).map((room) => room.name);
       if (this._selectedRoom && !rooms.includes(this._selectedRoom)) this._selectedRoom = null;
       if (this._selectedDoor !== null && !(this._plan?.doors || []).some((door) => door.id === this._selectedDoor)) this._selectedDoor = null;
       this._renderMap();
       if (this._tab === "rooms") this._renderSide();
+      if (this._tab === "scanners") this._loadScanners();
     }, (err) => {
       this._planError = `Could not load the floor plan: ${err?.message || err?.code || err}`;
       this._renderMap();
@@ -3359,6 +3373,17 @@ class ImmersiveHomePanel extends HTMLElement {
       this._debugSub.then((unsub) => unsub()).catch(() => {});
       this._debugSub = null;
       this._debugData = null;
+    }
+
+    if (tab !== "scanners") this._placing = false;
+    if (shown && tab === "scanners") {
+      if (!this._scannersTimer) {
+        this._loadScanners();
+        this._scannersTimer = setInterval(() => this._loadScanners(), SCANNERS_RELOAD * 1000);
+      }
+    } else if (this._scannersTimer) {
+      clearInterval(this._scannersTimer);
+      this._scannersTimer = null;
     }
 
     if (shown && tab === "heatmap") {
@@ -3609,7 +3634,7 @@ class ImmersiveHomePanel extends HTMLElement {
     }
 
     this._applyViewBox();
-    this._svg.classList.toggle("drawing", this._drawing || (tab === "rooms" && this._addingDoor));
+    this._svg.classList.toggle("drawing", this._drawing || (tab === "rooms" && this._addingDoor) || (tab === "scanners" && this._placing));
     const shape = (room) => (tab === "rooms" && this._working?.room === room.name ? this._working.polygon : room.polygon);
     // Rooms tab: occupied rooms filled, each name with its area below
     const roomInfo = new Map((this._rooms?.rooms || []).map((room) => [room.name, room]));
@@ -3629,6 +3654,8 @@ class ImmersiveHomePanel extends HTMLElement {
     // On the heatmap, where the zones are helps reading it
     else if (tab === "heatmap") zones = `<g class="zones faint">${zonesSvg(this._zones, {}, angle, u * 2.2)}</g>`;
 
+    const scanners = tab === "scanners" ? this._scannersSvg(angle, u) : "";
+
     const debug = tab === "setup" && this._debugData && !this._debugData.error
       ? `<g class="debug">${debugSvg(this._debugData, rooms, angle)}</g>` : "";
 
@@ -3645,6 +3672,7 @@ class ImmersiveHomePanel extends HTMLElement {
         }).join("")}
         ${zones}
         <g class="tracked">${tracked.join("")}</g>
+        ${scanners}
         ${roomHandles}
         ${handles}
       </g>
@@ -3745,6 +3773,7 @@ class ImmersiveHomePanel extends HTMLElement {
       return;
     }
     if (this._tab === "rooms") side.innerHTML = this._roomsHtml();
+    else if (this._tab === "scanners") side.innerHTML = this._scannersHtml();
     else if (this._tab === "heatmap") side.innerHTML = this._heatHtml();
     else if (this._tab === "setup") {
       side.innerHTML = `<p class="hint">What the tracking of phones, watches and mmWave sensors works with, live.
@@ -3928,6 +3957,18 @@ class ImmersiveHomePanel extends HTMLElement {
         return;
       }
       await this._editRoom({ height }, "change the height");
+    } else if (target.matches(".scanner-height")) {
+      const height = Number(target.value);
+      if (!Number.isFinite(height) || height < 0 || height > 10) {
+        this._setStatus("A scanner is 0 to 10 m above the floor.");
+        target.blur();
+        this._renderSide();
+        return;
+      }
+      const scanner = this._scanner(this._selectedScanner);
+      const position = scanner && this._scannerPosition(scanner);
+      if (position) await this._placeScanner(scanner.device_id, [position[0], position[2]], height);
+      else this._scannerHeight = height;
     } else if (target.matches(".assign-areas")) {
       await this._call({ type: "immersive_home/options/set", assign_areas: target.checked }, "change the option");
     } else if (target.matches(".heat-days")) {
@@ -3948,6 +3989,26 @@ class ImmersiveHomePanel extends HTMLElement {
     const device = event.target.closest("[data-device]");
     if (device) {
       navigate(`/config/devices/device/${device.dataset.device}`);
+      return;
+    }
+    const scannerHead = event.target.closest(".scanner-head");
+    if (scannerHead) {
+      const id = scannerHead.closest("[data-scanner-row]").dataset.scannerRow;
+      this._selectScanner(id === this._selectedScanner ? null : id);
+      return;
+    }
+    if (event.target.closest(".place-scanner")) {
+      this._setPlacing(!this._placing);
+      return;
+    }
+    if (event.target.closest(".scanner-to-card")) {
+      const scanner = this._scanner(this._selectedScanner);
+      const card = scanner?.placed?.card;
+      if (card) await this._placeScanner(scanner.device_id, [card[0], card[2]], card[1]);
+      return;
+    }
+    if (event.target.closest(".remove-scanner")) {
+      this._removeScanner(this._selectedScanner);
       return;
     }
     const deleteDoor = event.target.closest("[data-delete-door]");
@@ -4094,6 +4155,7 @@ class ImmersiveHomePanel extends HTMLElement {
 
     if (this._tab === "zones") this._zonePointerDown(event);
     else if (this._tab === "rooms") this._roomPointerDown(event);
+    else if (this._tab === "scanners") this._scannerPointerDown(event);
     else this._startPan(event, null);
     this._renderMap();
   }
@@ -4213,6 +4275,10 @@ class ImmersiveHomePanel extends HTMLElement {
       const dz = snap(floor[1] - drag.start[1]);
       drag.moved = drag.moved || dx !== 0 || dz !== 0;
       this._working.polygon = drag.original.map(([px, pz]) => [px + dx, pz + dz]);
+    } else if (drag.kind === "scanner") {
+      const point = floor.map(snap);
+      drag.moved = drag.moved || Math.hypot(point[0] - drag.start[0], point[1] - drag.start[1]) > 0.02;
+      this._working.point = point;
     } else if (drag.kind === "room-corner") {
       this._working.polygon[drag.index] = this._snapCorner(floor);
       drag.moved = true;
@@ -4264,6 +4330,11 @@ class ImmersiveHomePanel extends HTMLElement {
       return;
     }
 
+    if (drag.kind === "scanner") {
+      if (drag.moved) this._placeScanner(drag.id, this._working.point);
+      else this._stopEditing();
+      return;
+    }
     if (drag.kind === "room-corner") {
       if (drag.moved) this._editRoom({ polygon: this._working.polygon }, "change the room");
       else this._stopEditing();
@@ -4353,6 +4424,13 @@ class ImmersiveHomePanel extends HTMLElement {
   _key(event) {
     const typing = event.composedPath().some((element) => ["INPUT", "SELECT", "TEXTAREA"].includes(element.tagName));
     if (typing) return;
+    if (this._tab === "scanners") {
+      if (event.key !== "Escape") return;
+      if (this._drag) this._cancelDrag();
+      else if (this._placing) this._setPlacing(false);
+      else this._selectScanner(null);
+      return;
+    }
     if (this._tab === "rooms") {
       if (event.key === "Escape") {
         if (this._drag) this._cancelDrag();
@@ -4448,6 +4526,194 @@ class ImmersiveHomePanel extends HTMLElement {
     const at = (d) => [best.a[0] + dir[0] * d, best.a[1] + dir[1] * d];
     this._addingDoor = false;
     this._saveDoor(null, [at(along - width / 2), at(along + width / 2)]);
+  }
+
+  // Scanners: the Bluetooth scanners Bermuda measures distances to, placed where they
+  // are. A scanner is a device placed on the floor plan (discovery.py); placing one
+  // here moves its device card's marker, or gives it a small card of its own
+  // (plan_edits.place_device).
+
+  async _loadScanners() {
+    if (!this._hass) return;
+    try {
+      const result = await this._hass.callWS({ type: "immersive_home/scanners/list" });
+      this._scanners = Array.isArray(result?.scanners) ? result.scanners : [];
+      this._scannersError = null;
+    } catch (err) {
+      this._scannersError = `Could not load the scanners: ${err?.message || err?.code || err}`;
+    }
+    if (this._working?.scanner !== undefined && !this._drag && this._pendingRevision === null) this._working = null;
+    if (this._selectedScanner && !(this._scanners || []).some((scanner) => scanner.device_id === this._selectedScanner)) {
+      this._selectedScanner = null;
+      this._placing = false;
+    }
+    if (this._tab === "scanners") {
+      this._renderMap();
+      this._renderSide();
+    }
+  }
+
+  _scanner(id) {
+    return (this._scanners || []).find((scanner) => scanner.device_id === id) || null;
+  }
+
+  /** Where the scanner is drawn [x, y, z], as dragged while it is; null if not placed. */
+  _scannerPosition(scanner) {
+    if (this._working?.scanner === scanner.device_id) {
+      const y = scanner.placed ? scanner.placed.position[1] : this._scannerHeight;
+      return [this._working.point[0], y, this._working.point[1]];
+    }
+    return scanner.placed ? scanner.placed.position.map(Number) : null;
+  }
+
+  _roomAt(point) {
+    return (this._plan?.rooms || []).find((room) => room.polygon?.length >= 3 && insidePolygon(point, room.polygon)) || null;
+  }
+
+  _scannersSvg(angle, u) {
+    const f = (n) => Number(n).toFixed(3);
+    return (this._scanners || []).flatMap((scanner) => {
+      const position = this._scannerPosition(scanner);
+      if (!position) return [];
+      const [x, , z] = position;
+      const selected = scanner.device_id === this._selectedScanner;
+      // Marked away from its card: where the card is, joined to the scanner
+      let card = "";
+      const at = scanner.placed?.card;
+      if (at && Math.hypot(at[0] - x, at[2] - z) > 0.05) {
+        card = `<line class="scanner-link" x1="${f(at[0])}" y1="${f(at[2])}" x2="${f(x)}" y2="${f(z)}"></line>
+          <rect class="scanner-card" x="${f(at[0] - u * 0.8)}" y="${f(at[2] - u * 0.8)}" width="${f(u * 1.6)}" height="${f(u * 1.6)}"><title>Its card in the app</title></rect>`;
+      }
+      return [`<g class="scanner${selected ? " selected" : ""}${scanner.hears ? "" : " silent"}" data-scanner="${escapeHtml(scanner.device_id)}">
+        ${card}
+        <circle class="scanner-reach" cx="${f(x)}" cy="${f(z)}" r="${f(u * 2.6)}"></circle>
+        <circle class="scanner-dot" cx="${f(x)}" cy="${f(z)}" r="${f(u * 1.4)}"><title>${escapeHtml(scanner.name)}: drag to move it</title></circle>
+        <text class="scanner-name" transform="translate(${f(x)} ${f(z)}) rotate(${-angle})" y="${f(u * 4.4)}" style="font-size:${f(u * 1.9)}px">${escapeHtml(scanner.name)}</text>
+      </g>`];
+    }).join("");
+  }
+
+  _scannersHtml() {
+    const intro = `<div class="heading">Bluetooth scanners</div>
+      <p class="hint">The scanners Bermuda measures distances to, like ESPHome Bluetooth proxies. Phones and watches are located from their distances to the placed scanners, so place each where it is.</p>`;
+    if (this._scannersError) return `${intro}<p class="hint">${escapeHtml(this._scannersError)}</p>`;
+    if (!this._scanners) return `${intro}<p class="hint">Loading…</p>`;
+    if (!this._scanners.length) {
+      return `${intro}<p class="hint">No scanners yet. Install Bermuda and enable its <b>Distance to</b> sensors of your phones and watches, one per scanner.</p>`;
+    }
+
+    const rows = this._scanners.map((scanner) => {
+      if (!scanner.device_id) {
+        return `<div class="room-row scanner-row missing">
+          <div class="room-head"><span class="state"></span><span class="name">${escapeHtml(scanner.name)}</span><span class="area-label none">No device</span></div>
+          <p class="hint">No device is named like this scanner: was it renamed after Bermuda made its sensors? Rename it back, or reload Bermuda.</p></div>`;
+      }
+      const selected = scanner.device_id === this._selectedScanner;
+      const position = this._scannerPosition(scanner);
+      const room = position ? this._roomAt([position[0], position[2]]) : null;
+      const where = position ? escapeHtml(room?.name || "Outside the rooms") : "Not placed";
+      return `<div class="room-row scanner-row${selected ? " selected" : ""}" data-scanner-row="${escapeHtml(scanner.device_id)}">
+        <div class="room-head scanner-head" title="${selected ? "Close" : "Place the scanner"}">
+          <span class="state${position ? " occupied" : ""}"></span>
+          <span class="name">${escapeHtml(scanner.name)}</span>
+          <span class="area-label${position ? "" : " none"}">${where}</span>
+          <span class="count" title="Phones and watches it hears now">${Number(scanner.hears) || 0}</span>
+        </div>
+        ${selected ? this._scannerDetailsHtml(scanner, position) : ""}
+      </div>`;
+    }).join("");
+
+    const unplaced = this._scanners.filter((scanner) => scanner.device_id && !scanner.placed).length;
+    return `${intro}${rows}
+      <p class="hint">${unplaced ? `${unplaced} not placed yet. ` : ""}The number is how many phones and watches each one hears now.</p>`;
+  }
+
+  _scannerDetailsHtml(scanner, position) {
+    const height = position ? position[1] : this._scannerHeight;
+    const how = scanner.placed?.how;
+    const hears = Number(scanner.hears) || 0;
+    let where = `<p class="hint">Click on the plan where it is.</p>`;
+    if (how === "card") where = `<p class="hint">At its card in the app. Drag it on the plan to move it: its card stays where it hangs, a marker in the app shows where the scanner is.</p>`;
+    else if (how === "marker") where = `<p class="hint">Away from its card in the app, at its marker. Drag it on the plan to move it.</p>`;
+    else if (how === "entity") where = `<p class="hint">Placed in the app through one of its entities. Drag it on the plan to move it: it then gets a card of its own.</p>`;
+    return `
+      <div class="room-details">
+        <p class="hint">${hears ? `Hears ${hears} phone${hears === 1 ? "" : "s"} or watch${hears === 1 ? "" : "es"} now.` : `Hears no phone or watch now: are its <b>Distance to</b> sensors enabled in Bermuda?`}</p>
+        ${where}
+        ${position ? "" : `<button class="small-button place-scanner${this._placing ? " active" : ""}"><ha-icon icon="mdi:map-marker-plus"></ha-icon>${this._placing ? "Click on the plan… (Esc to stop)" : "Place on the plan"}</button>`}
+        <label>Height above the floor <span class="with-unit"><input type="number" class="scanner-height" min="0" max="10" step="0.1" value="${escapeHtml(Number(height).toFixed(2).replace(/\.?0+$/, ""))}"> m</span></label>
+        ${how === "marker" ? `<button class="small-button scanner-to-card"><ha-icon icon="mdi:card-outline"></ha-icon>Back at its card</button>` : ""}
+        ${scanner.placed?.card ? `<button class="delete remove-scanner"><ha-icon icon="mdi:delete"></ha-icon>Remove its card</button>` : ""}
+        <button class="small-button" data-device="${escapeHtml(scanner.device_id)}"><ha-icon icon="mdi:open-in-app"></ha-icon>Open the device</button>
+      </div>`;
+  }
+
+  _selectScanner(id) {
+    if (id !== this._selectedScanner) {
+      this._setStatus("");
+      this._working = null;
+    }
+    this._selectedScanner = id;
+    // A scanner not placed yet is placed with the next click on the plan.
+    const scanner = id && this._scanner(id);
+    this._placing = Boolean(scanner && !scanner.placed);
+    if (this._placing) this._setStatus(`Click on the plan where ${scanner.name} is.`);
+    this._renderMap();
+    this._renderSide();
+  }
+
+  _setPlacing(placing) {
+    this._placing = placing;
+    const scanner = this._scanner(this._selectedScanner);
+    this._setStatus(placing && scanner ? `Click on the plan where ${scanner.name} is.` : "");
+    this._renderMap();
+    this._renderSide();
+  }
+
+  _scannerPointerDown(event) {
+    const floor = this._floorPoint(event);
+    if (this._placing && this._selectedScanner) {
+      const id = this._selectedScanner;
+      this._startPan(event, () => this._placeScanner(id, floor.map(snap)));
+      return;
+    }
+    const element = event.target.closest("[data-scanner]");
+    const scanner = element && this._scanner(element.dataset.scanner);
+    if (scanner) {
+      const position = this._scannerPosition(scanner);
+      if (scanner.device_id !== this._selectedScanner) this._selectScanner(scanner.device_id);
+      this._working = { scanner: scanner.device_id, point: [position[0], position[2]] };
+      this._drag = { kind: "scanner", id: scanner.device_id, start: [position[0], position[2]], moved: false };
+      return;
+    }
+    this._startPan(event, () => this._selectScanner(null));
+  }
+
+  /** Places the scanner at the floor point [x, z], at its height. */
+  async _placeScanner(id, point, height = null) {
+    const scanner = this._scanner(id);
+    if (!scanner) return;
+    if (!this._roomAt(point)) {
+      this._setStatus("Place it inside a room.");
+      this._working = null;
+      this._renderMap();
+      return;
+    }
+    const y = height ?? (scanner.placed ? Number(scanner.placed.position[1]) : this._scannerHeight);
+    this._placing = false;
+    this._working = { scanner: id, point };
+    this._renderMap();
+    const position = [point[0], y, point[1]].map((v) => Number(Number(v).toFixed(3)));
+    const result = await this._editPlan({ type: "immersive_home/floor_plan/place_device", device_id: id, position }, `place ${scanner.name}`);
+    if (result === undefined) this._working = null;
+    await this._loadScanners();
+  }
+
+  async _removeScanner(id) {
+    const scanner = this._scanner(id);
+    if (!scanner || !window.confirm(`Remove the card of ${scanner.name} from the floor plan, in the headsets too? It is no longer used to locate phones and watches then.`)) return;
+    await this._editPlan({ type: "immersive_home/floor_plan/remove_device", device_id: id }, `remove ${scanner.name}`);
+    await this._loadScanners();
   }
 
   _newName() {
@@ -4698,6 +4964,19 @@ const PANEL_STYLES = `
   .room-details .subheading { margin: 4px 0 -4px; }
   .with-unit { display: flex; align-items: center; gap: 6px; color: var(--primary-text-color); }
   .with-unit input { width: 90px; }
+  /* Scanners */
+  .scanner { cursor: move; }
+  .scanner-dot { fill: var(--primary-color); stroke: var(--card-background-color, #fff); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+  .scanner-reach { fill: var(--primary-color); fill-opacity: 0.12; stroke: none; }
+  .scanner.silent .scanner-dot { fill: var(--secondary-text-color); }
+  .scanner.silent .scanner-reach { fill: var(--secondary-text-color); }
+  .scanner.selected .scanner-dot { stroke: var(--primary-text-color); stroke-width: 2.5px; }
+  .scanner.selected .scanner-reach { fill-opacity: 0.25; }
+  .scanner-name { text-anchor: middle; fill: var(--primary-text-color); paint-order: stroke; stroke: var(--card-background-color, #fff); stroke-width: 3px; vector-effect: non-scaling-stroke; pointer-events: none; }
+  .scanner-link { stroke: var(--secondary-text-color); stroke-width: 1.5px; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; pointer-events: none; }
+  .scanner-card { fill: var(--card-background-color, #fff); stroke: var(--secondary-text-color); stroke-width: 1.5px; vector-effect: non-scaling-stroke; pointer-events: none; }
+  .scanner-row.missing .room-head { cursor: default; }
+  .scanner-row.missing .hint { margin: 4px 0 0 18px; }
   .door-row { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 6px; font-size: 13px; cursor: pointer; --mdc-icon-size: 18px; }
   .door-row .name { flex: 1; }
   .door-row.selected { background: color-mix(in srgb, var(--primary-color) 18%, transparent); }

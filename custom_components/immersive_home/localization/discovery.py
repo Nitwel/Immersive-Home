@@ -83,6 +83,71 @@ def unplaced_scanners(plan: dict, devices: list[dict]) -> list[dict]:
     return result
 
 
+PLACED_BY_RANK = {0: "entity", 1: "card", 2: "marker"}
+
+
+def scanner_list(plan: dict | None, devices: list[dict]) -> list[dict]:
+    """Every scanner Bermuda measures distances to, placed or not, for placing them on
+    the page in Home Assistant: [{name, device_id (None if no device has its name),
+    targets: [distance sensor entity ids], placed: None or {position: [x, y, z],
+    how: "card" | "marker" | "entity", card: [x, y, z] of its device card or None}}],
+    sorted by name. "marker": at its device card's marker (device_offset), "entity":
+    one of its entities is placed on its own."""
+    targets: dict[str, list[str]] = {}
+    names: dict[str, str] = {}
+    for device in devices:
+        for entity in device.get("entities") or []:
+            name = scanner_name_of(str(entity.get("id", "")), entity.get("name"))
+            if name:
+                names.setdefault(slug(name), name)
+                targets.setdefault(slug(name), []).append(str(entity["id"]))
+
+    plan = plan or {}
+    placed_devices = placements(plan, devices)
+    cards = {
+        str(entity.get("id", ""))[len(CARD_PREFIX):]: entity
+        for entity in plan.get("entities") or []
+        if str(entity.get("id", "")).startswith(CARD_PREFIX)
+    }
+    by_name = {slug(device.get("name") or ""): device for device in devices}
+
+    result = []
+    for scanner_slug, measured_name in names.items():
+        device = by_name.get(scanner_slug)
+        device_id = str(device["id"]) if device else None
+        placed = None
+        if device_id in placed_devices:
+            placement = placed_devices[device_id]
+            card = cards.get(device_id)
+            placed = {
+                "position": [round(v, 3) for v in placement["position"]],
+                "how": PLACED_BY_RANK[placement["rank"]],
+                "card": [round(float(v), 3) for v in card["position"]] if card else None,
+            }
+        result.append({
+            "name": str(device.get("name") or measured_name) if device else measured_name,
+            "device_id": device_id,
+            "targets": sorted(targets[scanner_slug]),
+            "placed": placed,
+        })
+    return sorted(result, key=lambda scanner: scanner["name"].lower())
+
+
+def unrotate_yxz(rotation, vector) -> tuple[float, float, float]:
+    """The inverse of rotate_yxz: `vector` in the frame turned by `rotation`."""
+    rx, ry, rz = (float(v) for v in rotation)
+    x, y, z = (float(v) for v in vector)
+
+    # Y back, then X, then Z
+    cy, sy = math.cos(-ry), math.sin(-ry)
+    x, z = x * cy + z * sy, -x * sy + z * cy
+    cx, sx = math.cos(-rx), math.sin(-rx)
+    y, z = y * cx - z * sx, y * sx + z * cx
+    cz, sz = math.cos(-rz), math.sin(-rz)
+    x, y = x * cz - y * sz, x * sz + y * cz
+    return (x, y, z)
+
+
 def rotate_yxz(rotation, vector) -> tuple[float, float, float]:
     """`vector` turned by an Euler rotation in YXZ order (Godot's default), as placed
     entities are saved in the floor plan."""

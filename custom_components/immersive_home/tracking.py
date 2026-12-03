@@ -50,7 +50,7 @@ from .heatmap import Heatmap
 from .localization import Localizer, discover, discover_mmwave
 from .localization import issues
 from .localization.areas import room_names
-from .localization.discovery import scanner_name_of, slug, unplaced_scanners
+from .localization.discovery import scanner_list, scanner_name_of, slug, unplaced_scanners
 from .localization.issues import setup_issues
 from .localization.localizer import ANONYMOUS
 from .localization.presence import room_presence
@@ -434,6 +434,13 @@ class Tracking:
             if scanner:
                 partly.setdefault(tracked[entry.device_id], []).append(scanner)
         return partly
+
+    @callback
+    def scanner_list(self) -> list[dict]:
+        """Every scanner Bermuda measures to and where it is, see discovery.scanner_list."""
+        data = self._floor_plan.data
+        plan = data.get("floor_plan") if data else None
+        return scanner_list(plan, async_devices(self._hass))
 
     @callback
     def _disabled_distance_sensors(self) -> int:

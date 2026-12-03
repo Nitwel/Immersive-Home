@@ -163,6 +163,7 @@ The integration adds an **Immersive Home** page to Home Assistant's sidebar, for
 
 - **Zones:** draw and change [zones](#drawing-zones).
 - **Rooms:** every room with who is in it and its area. Select a room on the plan or in the list to [edit it](#editing-rooms). Below the rooms is the **Assign areas to placed devices** option, see [Rooms and Areas](#rooms-and-areas).
+- **Scanners:** your Bluetooth scanners, and [where they are](#placing-scanners).
 - **Heatmap:** where people spent their time, see below.
 - **Setup check:** what the tracking of phones and watches works with, live: the checklist, what each scanner and mmWave sensor reads, and the scanners, distances and guesses drawn on the plan. See [Checking the Setup](/getting-started/locating-devices#checking-the-setup).
 
@@ -177,6 +178,17 @@ Select a room on the **Rooms** tab to change it. Its details open in the list:
 - **Doors:** click **Add door**, then click on a wall shared with another room. Select a door in the list or on the plan, then drag its ends to make it wider or narrower, or the door itself to move it along the wall. Delete a door with its button or the Delete key.
 
 Changes are saved right away and reach the headsets at once. If a headset changes the home at the same time, the page says so; try again. New rooms are made in the app.
+
+### Placing Scanners
+
+The **Scanners** tab lists the Bluetooth scanners Bermuda measures distances to, and how many phones and watches each one hears now. Phones and watches are only located with [placed scanners](/getting-started/locating-devices#_2-place-your-scanners), and you can place them here instead of in the headset:
+
+- **Place a scanner:** select it in the list, then click on the plan where it is. Set its **Height above the floor** in the list, before or after.
+- **Move it:** drag it on the plan.
+- **Its card in the app:** a scanner placed here without a device card gets a small card of its own in the app, at the same spot. A scanner that has a card in the app keeps its card where it hangs: the scanner moves away from it with the card's **Not at this card** marker, drawn on the plan with a dashed line to the card. **Back at its card** removes the marker again.
+- **Remove its card:** takes the scanner off the floor plan, in the headsets too.
+
+Changes reach the headsets right away.
 
 ### Heatmap
 

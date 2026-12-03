@@ -1,5 +1,6 @@
-"""Changes to the floor plan made in Home Assistant (the Rooms tab of its page): rename
-a room, reshape it, change its height, add, move and delete doors.
+"""Changes to the floor plan made in Home Assistant (the Rooms and Scanners tabs of
+its page): rename a room, reshape it, change its height, add, move and delete doors,
+place Bluetooth scanners.
 
 The headsets own the floor plan and follow its changes, so every edit returns a new
 floor plan in the format of app/lib/utils/floor_plan.gd that keeps everything else
@@ -20,7 +21,11 @@ import copy
 import math
 from typing import Any
 
-from .geometry import segment_intersection
+from .discovery import CARD_PREFIX, unrotate_yxz
+from .geometry import point_in_polygon, segment_intersection
+
+# The icon of a device card made for a scanner (Material Symbols, as in the app).
+DEVICE_CARD_ICON = "bluetooth"
 
 # Godot node names can't hold these, the app would change the name.
 INVALID_NAME_CHARS = '.:@/"%'
@@ -233,4 +238,77 @@ def delete_door(plan: dict, door_id: Any) -> dict:
     if not any(door.get("id") == door_id for door in doors):
         raise PlanEditError("There is no such door")
     plan["doors"] = [door for door in doors if door.get("id") != door_id]
+    return plan
+
+
+def _room_at(plan: dict, x: float, z: float) -> str | None:
+    for room in _rooms(plan):
+        polygon = room.get("polygon") or []
+        if len(polygon) >= 3 and point_in_polygon((x, z), [(float(p[0]), float(p[1])) for p in polygon]):
+            return str(room.get("name"))
+    return None
+
+
+def _card(plan: dict, device_id: str) -> dict | None:
+    card_id = CARD_PREFIX + device_id
+    return next((entity for entity in plan.get("entities") or [] if entity.get("id") == card_id), None)
+
+
+def place_device(plan: dict, device_id: str, position: Any, title: str = "") -> tuple[dict, str]:
+    """The floor plan with the device (a Bluetooth scanner) at `position` [x, y, z],
+    for the localization (discovery.py). A device with a device card keeps its card
+    where it is, its marker moves there instead (device_offset, see device_card.gd);
+    back at the card, the marker goes. A device without one gets a small card titled
+    `title` there, with no entities on it. Returns the floor plan and "card" or
+    "marker", where the device is now."""
+    if not isinstance(position, (list, tuple)) or len(position) != 3:
+        raise PlanEditError("A position is [x, y, z]")
+    x, y, z = (_round(_number(v)) for v in position)
+    if not 0 <= y <= MAX_HEIGHT:
+        raise PlanEditError(f"A device is 0 to {MAX_HEIGHT:g} m above the floor")
+    room = _room_at(plan, x, z)
+    if room is None:
+        raise PlanEditError("Place it inside a room")
+
+    plan = copy.deepcopy(plan)
+    card = _card(plan, device_id)
+    if card is not None:
+        position = card.get("position")
+        if not isinstance(position, list) or len(position) != 3:
+            raise PlanEditError("The device's card has no position")
+        offset = unrotate_yxz(card.get("rotation") or [0, 0, 0], (x - float(position[0]), y - float(position[1]), z - float(position[2])))
+        options = card.get("options") if isinstance(card.get("options"), dict) else {}
+        card["options"] = options
+        if math.hypot(*offset) < 0.01:
+            options.pop("device_offset", None)
+            return plan, "card"
+        options["device_offset"] = [_round(v) for v in offset]
+        return plan, "marker"
+
+    plan.setdefault("entities", []).append({
+        "id": CARD_PREFIX + device_id,
+        "room": room,
+        "interface": None,
+        "position": [x, y, z],
+        "rotation": [0.0, 0.0, 0.0],
+        "scale": 1.0,
+        "options": {
+            "version": 1,
+            "title": str(title or "Scanner")[:MAX_NAME],
+            "icon": DEVICE_CARD_ICON,
+            "columns": 1,
+            "collapsed": False,
+            "children": [],
+        },
+    })
+    return plan, "card"
+
+
+def remove_device_card(plan: dict, device_id: str) -> dict:
+    """The floor plan without the device's card, and so without the device."""
+    if _card(plan, device_id) is None:
+        raise PlanEditError("The device has no card on the floor plan")
+    plan = copy.deepcopy(plan)
+    card_id = CARD_PREFIX + device_id
+    plan["entities"] = [entity for entity in plan.get("entities") or [] if entity.get("id") != card_id]
     return plan

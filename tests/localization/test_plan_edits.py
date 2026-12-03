@@ -4,7 +4,17 @@ Run: pytest tests/localization
 
 import pytest
 
-from localization.plan_edits import PlanEditError, delete_door, edit_room, save_door
+import math
+
+from localization.discovery import placements, rotate_yxz, scanner_list, unrotate_yxz
+from localization.plan_edits import (
+    PlanEditError,
+    delete_door,
+    edit_room,
+    place_device,
+    remove_device_card,
+    save_door,
+)
 
 PLAN = {
     "version": 2,
@@ -114,3 +124,76 @@ def test_delete_door():
     assert delete_door(PLAN, 3)["doors"] == []
     with pytest.raises(PlanEditError):
         delete_door(PLAN, 4)
+
+
+# Placing scanners
+
+PROXY = {"id": "dev_proxy", "name": "Kitchen Proxy", "entities": [{"id": "sensor.proxy_uptime", "name": "Kitchen Proxy Uptime"}]}
+PHONE = {"id": "dev_phone", "name": "Nils Phone", "entities": [
+    {"id": "sensor.nils_phone_distance_to_kitchen_proxy", "name": "Nils Phone Distance to Kitchen Proxy"},
+    {"id": "sensor.nils_phone_distance_to_hall_proxy", "name": "Nils Phone Distance to Hall Proxy"},
+]}
+DEVICES = [PROXY, PHONE]
+
+
+def test_unrotate_undoes_rotate():
+    rotation = [0.3, -1.2, 0.7]
+    vector = (0.4, -0.2, 1.5)
+    back = unrotate_yxz(rotation, rotate_yxz(rotation, vector))
+    assert all(math.isclose(a, b, abs_tol=1e-9) for a, b in zip(back, vector))
+
+
+def test_place_device_without_card_adds_one():
+    plan, how = place_device(PLAN, "dev_proxy", [7, 1.2, 1], "Kitchen Proxy")
+    assert how == "card"
+    card = plan["entities"][-1]
+    assert card["id"] == "device_card.dev_proxy" and card["room"] == "Kitchen"
+    assert card["position"] == [7, 1.2, 1] and card["rotation"] == [0, 0, 0]
+    assert card["options"]["title"] == "Kitchen Proxy" and card["options"]["children"] == []
+    assert placements(plan, DEVICES)["dev_proxy"]["position"] == (7, 1.2, 1)
+    assert len(PLAN["entities"]) == 2
+
+
+def test_place_device_with_card_moves_its_marker():
+    card = {"id": "device_card.dev_proxy", "room": "Kitchen", "position": [8, 1.5, 3], "rotation": [0, math.pi / 2, 0], "scale": 2.0,
+            "options": {"title": "Proxy", "children": [{"id": "sensor.proxy_uptime"}]}}
+    base = {**PLAN, "entities": [*PLAN["entities"], card]}
+    plan, how = place_device(base, "dev_proxy", [6, 0.5, 1], "Kitchen Proxy")
+    assert how == "marker"
+    moved = plan["entities"][-1]
+    # The card stays, the localization finds the device at the marker
+    assert moved["position"] == [8, 1.5, 3] and moved["options"]["children"] == [{"id": "sensor.proxy_uptime"}]
+    position = placements(plan, DEVICES)["dev_proxy"]["position"]
+    assert all(math.isclose(a, b, abs_tol=0.002) for a, b in zip(position, (6, 0.5, 1)))
+
+    # Back at the card, the marker goes
+    plan, how = place_device(plan, "dev_proxy", [8, 1.5, 3])
+    assert how == "card" and "device_offset" not in plan["entities"][-1]["options"]
+
+
+@pytest.mark.parametrize("position, message", [
+    ([5.02, 1, 5], "inside a room"),
+    ([1, -1, 1], "0 to 10 m"),
+    ([1, 1], "x, y, z"),
+])
+def test_place_device_refused(position, message):
+    with pytest.raises(PlanEditError, match=message):
+        place_device(PLAN, "dev_proxy", position)
+
+
+def test_remove_device_card():
+    plan, _ = place_device(PLAN, "dev_proxy", [7, 1.2, 1], "Kitchen Proxy")
+    assert remove_device_card(plan, "dev_proxy")["entities"] == PLAN["entities"]
+    with pytest.raises(PlanEditError, match="no card"):
+        remove_device_card(PLAN, "dev_proxy")
+
+
+def test_scanner_list():
+    plan, _ = place_device(PLAN, "dev_proxy", [7, 1.2, 1], "Kitchen Proxy")
+    scanners = scanner_list(plan, DEVICES)
+    assert [s["name"] for s in scanners] == ["Hall Proxy", "Kitchen Proxy"]
+    hall, kitchen = scanners
+    assert hall["device_id"] is None and hall["placed"] is None
+    assert kitchen["device_id"] == "dev_proxy" and kitchen["targets"] == ["sensor.nils_phone_distance_to_kitchen_proxy"]
+    assert kitchen["placed"] == {"position": [7, 1.2, 1], "how": "card", "card": [7, 1.2, 1]}
+    assert scanner_list(None, DEVICES)[1]["placed"] is None

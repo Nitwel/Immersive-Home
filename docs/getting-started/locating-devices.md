@@ -43,6 +43,7 @@ Every scanner has to be placed in your house so Immersive Home knows where it is
 
 - In the [Widgets panel](/getting-started/placing-devices#the-widgets-panel), select the scanner's device and press **Place all**. This places a device card with all its entities. Put the card where the scanner is.
 - Or place any single entity of the scanner's device, for example a Shelly's switch that you'd place anyway.
+- Or, without the headset: on the **Scanners** tab of the [Immersive Home page](/vendor-integration/home-assistant#placing-scanners) in Home Assistant's sidebar, select the scanner and click where it is on the plan.
 
 Place scanners at their real height too: a proxy on top of a cupboard and one on the floor are heard differently.
 
@@ -55,7 +56,7 @@ You may want a device card somewhere easy to reach, while the scanner itself is 
 3. Grab the marker and move it to where the scanner really is.
 4. Close the settings to save.
 
-Moving the card later doesn't move the marker. To see or move the marker again, open the card's settings.
+Moving the card later doesn't move the marker. To see or move the marker again, open the card's settings. Dragging a scanner on the Scanners tab moves its marker too.
 
 ### 4. See Where They Are
 

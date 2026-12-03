@@ -29,7 +29,14 @@ from .const import (
 from .floor_plan import FloorPlan
 from .heatmap import Heatmap
 from .hub import REGISTRATION_FIELDS, Hub
-from .localization.plan_edits import PlanEditError, delete_door, edit_room, save_door
+from .localization.plan_edits import (
+    PlanEditError,
+    delete_door,
+    edit_room,
+    place_device,
+    remove_device_card,
+    save_door,
+)
 from .rooms import Rooms, async_migrate_room, room_identifier
 from .tracking import Tracking
 from .zones import InvalidZone, Zones
@@ -96,6 +103,9 @@ def async_setup_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, handle_edit_room)
     websocket_api.async_register_command(hass, handle_save_door)
     websocket_api.async_register_command(hass, handle_delete_door)
+    websocket_api.async_register_command(hass, handle_list_scanners)
+    websocket_api.async_register_command(hass, handle_place_device)
+    websocket_api.async_register_command(hass, handle_remove_device)
 
 
 @websocket_api.websocket_command(
@@ -675,6 +685,95 @@ async def handle_delete_door(
 ) -> None:
     """Delete a door."""
     await _async_edit_floor_plan(hass, connection, msg, lambda plan: (delete_door(plan, msg["door_id"]), None))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "immersive_home/scanners/list",
+    }
+)
+@websocket_api.require_admin
+@callback
+def handle_list_scanners(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """The Bluetooth scanners Bermuda measures distances to and where they are on the
+    floor plan, for placing them: {scanners: [{name, device_id, placed, hears}]}, see
+    discovery.scanner_list. hears: how many tracked devices it measures right now."""
+
+    tracking: Tracking = hass.data[DOMAIN]["tracking"]
+
+    def hears(entity_ids: list[str]) -> int:
+        count = 0
+        for entity_id in entity_ids:
+            state = hass.states.get(entity_id)
+            try:
+                if state is not None and math.isfinite(float(state.state)):
+                    count += 1
+            except ValueError:
+                pass
+        return count
+
+    scanners = [
+        {**{key: value for key, value in scanner.items() if key != "targets"}, "hears": hears(scanner["targets"])}
+        for scanner in tracking.scanner_list()
+    ]
+    connection.send_result(msg["id"], {"scanners": scanners})
+
+
+POSITION_SCHEMA = vol.All([_coordinate], vol.Length(min=3, max=3))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "immersive_home/floor_plan/place_device",
+        vol.Required("base_revision"): vol.All(int, vol.Range(min=0)),
+        vol.Required("device_id"): str,
+        vol.Required("position"): POSITION_SCHEMA,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def handle_place_device(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Place a device (a Bluetooth scanner) at [x, y, z]: its device card's marker
+    moves there, or it gets a card of its own. Result: {how: "card" | "marker"}. See
+    plan_edits.place_device."""
+
+    device = dr.async_get(hass).async_get(msg["device_id"])
+    if device is None:
+        connection.send_error(msg["id"], "not_found", "There is no such device")
+        return
+    title = device.name_by_user or device.name or ""
+
+    def edit(plan: dict) -> tuple[dict, Any]:
+        new, how = place_device(plan, device.id, msg["position"], title)
+        return new, {"how": how}
+
+    await _async_edit_floor_plan(hass, connection, msg, edit)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "immersive_home/floor_plan/remove_device",
+        vol.Required("base_revision"): vol.All(int, vol.Range(min=0)),
+        vol.Required("device_id"): str,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def handle_remove_device(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Remove a device's card from the floor plan, in the headsets too."""
+    await _async_edit_floor_plan(hass, connection, msg, lambda plan: (remove_device_card(plan, msg["device_id"]), None))
 
 
 @websocket_api.websocket_command(

@@ -36,7 +36,7 @@
     },
     "scanners_not_placed": {
       "title": "Bluetooth scanners aren't placed",
-      "description": "Bermuda measures distances to these scanners, but they aren't placed in your rooms in the Immersive Home app: {scanners}. Place each scanner's device where it is, so it can be used to locate your devices."
+      "description": "Bermuda measures distances to these scanners, but they aren't placed in your rooms in the Immersive Home app: {scanners}. Place each scanner's device where it is, in the app or on the Scanners tab of the Immersive Home page in the sidebar, so it can be used to locate your devices."
     },
     "scanners_without_device": {
       "title": "Bluetooth scanners have no matching device",
