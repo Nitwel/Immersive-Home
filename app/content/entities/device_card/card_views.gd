@@ -17,6 +17,8 @@ const RingShader = preload ("./orb_ring.gdshader")
 const KnobScene = preload ("res://content/ui/components/knob/knob.tscn")
 const SensorScript = preload ("../sensor/sensor.gd")
 const WeatherScript = preload ("../weather/weather.gd")
+const PersonScript = preload ("../person/person.gd")
+const CameraFrame = preload ("../camera/camera_frame.gd")
 
 ## Holding the orb at least this long brings the touch panel to the user.
 const HOLD_TIME = 0.5
@@ -100,6 +102,22 @@ class View extends Node3D:
 
 	func icon_label(button: Button3D) -> Label3D:
 		return button.get_node("Body/Label")
+
+	## A camera's picture (camera_frame.gd), [param width] wide; pressing it brings the
+	## card over.
+	func camera_frame(parent: Node3D, id: String, width: float, at: Vector3) -> CameraFrame:
+		var button = flat_button(parent, Vector2(width, width * 0.5625), at, 0.004)
+		button.on_button_up.connect(card.summon)
+		var frame = CameraFrame.new()
+		frame.entity_id = id
+		frame.width = width
+		frame.position = at + Vector3(0, 0, 0.004)
+		parent.add_child(frame)
+		var fit = func(): button.size = Vector3(width + 0.006, frame.height + 0.006, 0.004)
+		frame.resized.connect(fit)
+		fit.call()
+		_refreshers.append(func(): frame.set_state(state(id)))
+		return frame
 
 	## Soft light behind an orb that is on.
 	func glow(parent: Node3D, diameter: float, at: Vector3) -> MeshInstance3D:
@@ -239,11 +257,17 @@ class View extends Node3D:
 
 ## Far away: the orb and the one value worth reading from across the room.
 class Orb extends View:
+	## A camera is its picture rather than an orb, this wide.
+	const CAMERA_WIDTH = 0.11
+
 	func build():
+		var parts = CardEntities.split(card.get_children_data())
+		if parts.main != null && CardEntities.domain_of(parts.main.id) == "camera":
+			_camera(parts.main.id)
+			return
 		orb(_content, Vector3.ZERO)
 		# Below the ring, which reaches out to 0.65 orb sizes
 		var value = floating_label(_content, 22, Vector3(0, -ORB_SIZE * 0.65 - 0.016, 0.01))
-		var parts = CardEntities.split(card.get_children_data())
 		_refreshers.append(func(): value.text = CardEntities.key_value(parts, card.states))
 		# A running timer's time left floats under it, counting down
 		if parts.main != null && CardEntities.domain_of(parts.main.id) == "timer":
@@ -256,6 +280,20 @@ class Orb extends View:
 		bounds = Rect2(-ORB_SIZE * 0.65, -ORB_SIZE * 0.65 - 0.03, ORB_SIZE * 1.3, ORB_SIZE * 1.3 + 0.03)
 		back = -0.002
 
+	## A small window with the camera's latest still, framed like a picture; pressing
+	## it brings the card over.
+	func _camera(id: String):
+		var frame = camera_frame(_content, id, CAMERA_WIDTH, Vector3.ZERO)
+		frame.still_interval = 5.0
+		var name_label = floating_label(_content, 18, Vector3.ZERO)
+		name_label.text = card.title
+		var place = func():
+			name_label.position = Vector3(0, -frame.height / 2 - 0.016, 0.01)
+			bounds = Rect2(-CAMERA_WIDTH / 2, -frame.height / 2 - 0.03, CAMERA_WIDTH, frame.height + 0.03)
+		frame.resized.connect(place)
+		place.call()
+		back = -0.004
+
 
 ## A few steps away, or pointed at: one bubble per entity around the orb. A press does
 ## the entity's one action. What has a value to set (brightness, volume, speed,
@@ -266,6 +304,8 @@ class Shortcuts extends View:
 	## The sensor sparkline reaches back this far, in seconds.
 	const TREND_WINDOW = 3 * 3600
 	const BUBBLE_SIZE = 0.046
+	## A camera's picture grows to this width when pointed at.
+	const CAMERA_WIDTH = 0.2
 	const KNOB_BUBBLE_SIZE = 0.058
 	const MAX_BUBBLES = 8
 	## Arc length per bubble, bubble and its label included.
@@ -276,6 +316,9 @@ class Shortcuts extends View:
 
 	func build():
 		var parts = CardEntities.split(card.get_children_data())
+		if parts.main != null && CardEntities.domain_of(parts.main.id) == "camera":
+			_build_camera(parts.main.id, parts.primary)
+			return
 		# Entities that do something on a press first, readings after
 		var items = parts.primary.filter(func(child): return CardEntities.has_shortcut(child.id) or _adjustable(child.id)) \
 			+ parts.primary.filter(func(child): return !CardEntities.has_shortcut(child.id) and !_adjustable(child.id))
@@ -335,7 +378,16 @@ class Shortcuts extends View:
 			var caption = floating_label(_content, 14, Vector3(0, top - 0.012, 0.01))
 			_show_forecast(id, info, caption)
 			return 0.026
+		if domain in ["person", "device_tracker"] and info != null:
+			var caption = floating_label(_content, 14, Vector3(0, top - 0.012, 0.01))
+			_show_whereabouts(id, info, caption)
+			return 0.026
 		return 0.0
+
+	static func _show_whereabouts(id: String, info, caption: Label3D):
+		var text = await PersonScript.whereabouts(id, info)
+		if is_instance_valid(caption):
+			caption.text = text
 
 	## Static, so a view freed while the history loads isn't resumed.
 	static func _show_trend(id: String, value: float, line: MeshInstance3D, caption: Label3D, area: Rect2, color: Color):
@@ -365,10 +417,12 @@ class Shortcuts extends View:
 		if is_instance_valid(caption):
 			caption.text = WeatherScript.outlook(CardEntities.state_of(info), CardEntities.attributes_of(info), hourly, daily)
 
-	func _bubble(id: String, center: Vector3):
-		var bubble = round_button(_content, BUBBLE_SIZE, "sensors", center)
+	func _bubble(id: String, center: Vector3, parent: Node3D = null):
+		if parent == null:
+			parent = _content
+		var bubble = round_button(parent, BUBBLE_SIZE, "sensors", center)
 		var icon = icon_label(bubble)
-		var caption = floating_label(_content, 15, center + Vector3(0, -BUBBLE_SIZE / 2 - 0.012, 0.01))
+		var caption = floating_label(parent, 15, center + Vector3(0, -BUBBLE_SIZE / 2 - 0.012, 0.01))
 		var actionable = CardEntities.has_shortcut(id)
 		if actionable:
 			bubble.on_button_up.connect(func(): card.run_shortcut(id))
@@ -391,15 +445,61 @@ class Shortcuts extends View:
 	func _adjustable(id: String) -> bool:
 		return !CardEntities.slider(id, state(id)).is_empty()
 
+	## Pointed at a camera, its picture grows towards you and goes live, with when
+	## motion was last seen under it; the other entities follow in a row below.
+	func _build_camera(id: String, items: Array):
+		var frame = camera_frame(_content, id, CAMERA_WIDTH, Vector3.ZERO)
+		frame.fps = 4.0
+		frame.live = true
+		var caption = floating_label(_content, 15, Vector3.ZERO)
+		var motion = items.filter(func(child): return CardEntities.domain_of(child.id) == "binary_sensor" \
+			and CardEntities.attributes_of(state(child.id)).get("device_class") in ["motion", "occupancy", "presence"])
+		_refreshers.append(func():
+			var parts = [card.title]
+			if !motion.is_empty():
+				var info = state(motion[0].id)
+				var since = UI.last_changed(info)
+				if CardEntities.state_of(info) == "on":
+					parts.append("motion now")
+				elif since > 0:
+					parts.append("motion " + UI.format_relative(int(since)))
+			caption.text = " · ".join(parts)
+		)
+		var others = items.filter(func(child): return child.id != id and not motion.has(child))
+		var place = func():
+			var bottom = -frame.height / 2
+			caption.position = Vector3(0, bottom - 0.016, 0.01)
+			var row_y = bottom - 0.034 - BUBBLE_SIZE / 2
+			var count = mini(others.size(), 5)
+			for i in count:
+				var bubble = _content.get_node_or_null("Bubble%d" % i)
+				if bubble != null:
+					bubble.position = Vector3((i - (count - 1) / 2.0) * BUBBLE_SPACING, row_y, 0)
+			var low = row_y - BUBBLE_SIZE / 2 - 0.03 if count > 0 else bottom - 0.03
+			bounds = Rect2(-CAMERA_WIDTH / 2, low, CAMERA_WIDTH, frame.height / 2 - low)
+		for i in mini(others.size(), 5):
+			var holder = Node3D.new()
+			holder.name = "Bubble%d" % i
+			_content.add_child(holder)
+			if _adjustable(others[i].id):
+				_knob_bubble(others[i].id, Vector3.ZERO, holder)
+			else:
+				_bubble(others[i].id, Vector3.ZERO, holder)
+		frame.resized.connect(place)
+		place.call()
+		back = -0.004
+
 	## A small knob: hold and roll the wrist to set the value; a click without turning
 	## does the entity's shortcut (switch the light, play or pause).
-	func _knob_bubble(id: String, center: Vector3):
+	func _knob_bubble(id: String, center: Vector3, parent: Node3D = null):
+		if parent == null:
+			parent = _content
 		var knob: Knob3D = KnobScene.instantiate()
 		knob.size = Vector3(KNOB_BUBBLE_SIZE, KNOB_BUBBLE_SIZE, 0.014)
 		knob.position = center
-		_content.add_child(knob)
+		parent.add_child(knob)
 		knob.face_icon = CardEntities.icon(id, state(id))
-		var caption = floating_label(_content, 15, center + Vector3(0, -KNOB_BUBBLE_SIZE / 2 - 0.016, 0.01))
+		var caption = floating_label(parent, 15, center + Vector3(0, -KNOB_BUBBLE_SIZE / 2 - 0.016, 0.01))
 
 		knob.on_value_changed.connect(func(value): card.set_slider(id, value))
 		knob.on_pressed.connect(func(_from_afar):

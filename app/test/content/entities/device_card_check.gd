@@ -190,3 +190,8 @@ func _check_readings():
 	var look = CardEntities.orb_look("air_quality.out", air)
 	_check(look.look == CardEntities.Look.ON and look.color == CardEntities.AQI_BANDS[0][2], "good air lights the leaf green")
 	_check(UI.format_duration(720) == "12 min" and UI.format_duration(3 * 3600 + 300) == "3 h 5 min", "durations read like 12 min, 3 h 5 min")
+	var home = CardEntities.orb_look("person.ann", {"state": "home", "attributes": {}})
+	var work = CardEntities.orb_look("person.ann", {"state": "Work", "attributes": {}})
+	var away = CardEntities.orb_look("person.ann", {"state": "not_home", "attributes": {}})
+	_check(home.color == CardEntities.SAFE_COLOR and work.color == CardEntities.COOL_COLOR and away.look == CardEntities.Look.OFF,
+		"a person is ringed green at home, blue at a zone, plain away")

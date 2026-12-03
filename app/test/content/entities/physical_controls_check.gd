@@ -1,7 +1,7 @@
 extends Node3D
 ## Checks the physical controls of the entity widgets: the switch's rocker, and the
 ## knobs of the light (brightness), climate (setpoint), number, media player (volume), fan (speed), select, timer, cover (pull handle) lock (thumb-turn), push button and the alarm's keypad,
-## and the reading cards (sensor, binary sensor, weather, air quality). Runs against the simulated
+## the reading cards (sensor, binary sensor, weather, air quality), the camera and the person. Runs against the simulated
 ## Home Assistant. Run headless:
 ##   godot --headless res://test/content/entities/physical_controls_check.tscn
 ## Prints a PASS or FAIL line per check and quits with the number of failures.
@@ -37,6 +37,10 @@ const STATES = {
 	"binary_sensor.door": {"state": "on", "attributes": {"friendly_name": "Door", "device_class": "door"}},
 	"weather.home": {"state": "sunny", "attributes": {"friendly_name": "Home", "temperature": 18.2, "apparent_temperature": 17.1}},
 	"air_quality.out": {"state": "12.4", "attributes": {"friendly_name": "Out"}},
+	"camera.door": {"state": "idle", "attributes": {"friendly_name": "Door cam", "entity_picture": "res://assets/logo.png"}},
+	"person.ann": {"state": "home", "attributes": {"friendly_name": "Ann", "device_trackers": ["device_tracker.ann_phone"]}},
+	"device_tracker.ann_phone": {"state": "home", "attributes": {"friendly_name": "Ann phone", "battery_level": 64}},
+	"sensor.ann_phone_area": {"state": "Kitchen", "attributes": {}},
 }
 
 var _failures := 0
@@ -73,6 +77,7 @@ func _ready():
 	await _check_routines()
 	await _check_counter()
 	await _check_readings()
+	await _check_camera_and_person()
 
 	print("%d failures" % _failures)
 	get_tree().quit(_failures)
@@ -453,4 +458,33 @@ func _check_readings():
 	_check(air.value_label.text == "AQI 57" and air.band_label.text == "Moderate", "air quality works its index out from PM2.5: %s %s" % [air.value_label.text, air.band_label.text])
 
 	for node in [door, room, weather, air]:
+		node.queue_free()
+
+func _check_camera_and_person():
+	var cam = await _spawn("camera.door")
+	for i in 5:
+		await get_tree().process_frame
+	_check(cam.feed.picture.visible, "the camera shows its picture")
+	cam.live_key.on_button_up.emit()
+	await get_tree().process_frame
+	_check(cam.cam_active.value and cam.feed.live and cam.feed.dot.visible, "Live streams it with a red dot: %s %s %s" % [cam.cam_active.value, cam.feed.live, cam.feed.dot.visible])
+	calls.clear()
+	cam.snapshot_key.on_button_up.emit()
+	_check(calls.size() == 1 and calls[0][1] == "snapshot" and str(calls[0][2].get("filename", "")).begins_with("/config/www/snapshots/door_"),
+		"Snapshot saves the picture to www/snapshots: %s" % [calls])
+	_check(cam.state_label.text.begins_with("Saved "), "and says so")
+	var small = cam.panel.size.x
+	cam.size_key.on_button_up.emit()
+	await get_tree().process_frame
+	_check(cam.panel.size.x > small * 1.5 and cam.size_key.label == "Smaller", "Bigger makes the picture bigger")
+
+	mock.entities["person.ann"].last_changed = Time.get_unix_time_from_system() - 600
+	var ann = await _spawn("person.ann")
+	for i in 5:
+		await get_tree().process_frame
+	var texts = ann.rows.filter(func(row): return row[1].visible).map(func(row): return row[1].text)
+	_check(texts.size() == 3 and texts[0] == "Kitchen · via Bermuda" and texts[1].begins_with("Home since ") and texts[2] == "Phone 64 %",
+		"a person shows the room, since when and the phone: %s" % [texts])
+	_check(ann.zone_chip.fill.is_equal_approx(Color(ann.HOME_COLOR, 0.18)), "and a green Home chip")
+	for node in [cam, ann]:
 		node.queue_free()

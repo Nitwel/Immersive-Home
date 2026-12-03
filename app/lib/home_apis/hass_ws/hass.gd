@@ -208,6 +208,7 @@ const SERVICES = {
 	"water_heater": {"on": "turn_on", "off": "turn_off", "temperature": "set_temperature",
 		"operation_mode": "set_operation_mode"},
 	"update": {"install": "install", "skip": "skip"},
+	"camera": {"snapshot": "snapshot"},
 }
 
 ## Domains whose widgets send the new value itself as the state. The value is passed

@@ -448,6 +448,12 @@ static func orb_look(entity_id: String, state_info) -> Dictionary:
 			var duration = attributes.get("media_duration")
 			if state in ["playing", "paused"] and duration != null and float(duration) > 0 and attributes.get("media_position") != null:
 				look.progress = clampf(float(attributes["media_position"]) / float(duration), 0.0, 1.0)
+		"person", "device_tracker":
+			# Ringed in the zone's colour: green home, blue at a named zone; plain away
+			if state == "home":
+				lit.call(SAFE_COLOR)
+			elif state != "not_home":
+				lit.call(COOL_COLOR)
 		"weather":
 			lit.call(weather_color(state))
 		"air_quality":

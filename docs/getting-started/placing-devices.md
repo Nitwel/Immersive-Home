@@ -33,10 +33,11 @@ Press **Place all** on a device to place it as one device card with all its enti
   - While off, it is a hollow ring; while unavailable, a dashed one.
   - When something needs attention, such as an unlocked door, a triggered alarm, a leak or a vacuum in error, it pulses red.
   - A ring fills as a track plays or runs down with a timer, which counts down under the orb. A fan's icon turns, faster at higher speeds.
+  - A person is ringed green at home and blue at a named zone. A camera is a small window with its latest picture.
   - Weather shows the weather as its icon with the temperature beneath. Air quality is a leaf in the colour of its band. A door or motion sensor says what it means, like Open or Clear.
 
   Press the orb to turn the device on or off. Hold it to bring the card in front of you.
-- **A few steps away, or when you point at it**, a ring of bubbles opens around the orb, one per entity. Pressing a bubble does that entity's main action: turn it on or off, play or pause, open or close. Something with a value to set is a small knob: a light's brightness, a speaker's volume, a fan's speed, a blind's position, a thermostat's target temperature or a number. Point at it, hold the trigger and roll your wrist to turn it, one click per step, like turning a knob up close. A press without turning does the main action. Locks and alarms have no shortcut, so they can't be opened by accident from across the room. A sensor shows the last three hours as a line under the ring, with how much it changed in the last hour. Weather shows today's high and low and when the rain starts.
+- **A few steps away, or when you point at it**, a ring of bubbles opens around the orb, one per entity. Pressing a bubble does that entity's main action: turn it on or off, play or pause, open or close. Something with a value to set is a small knob: a light's brightness, a speaker's volume, a fan's speed, a blind's position, a thermostat's target temperature or a number. Point at it, hold the trigger and roll your wrist to turn it, one click per step, like turning a knob up close. A press without turning does the main action. Locks and alarms have no shortcut, so they can't be opened by accident from across the room. A sensor shows the last three hours as a line under the ring, with how much it changed in the last hour. Weather shows today's high and low and when the rain starts. A person shows the room or zone they're in and since when. A camera's picture grows and goes live, with when motion was last seen.
 - **Within arm's reach** it becomes a panel to touch: push buttons, sliders for brightness, position or volume, and readings as tiles. Press an entity's name to open its full widget next to the card. The device's settings and diagnostics, such as firmware or signal strength, are folded into one line at the bottom.
 
 ## Moving and Removing Widgets
@@ -65,7 +66,7 @@ Some widgets have physical controls you use like real ones. A **knob** turns thr
 | Counter: the count as an odometer, with keys to count down and up | `counter` |
 | Binary sensor: what it means, like Open, Motion or Wet, how long it has been so, and a 12-hour timeline of when it was open or active | `binary_sensor` |
 | Media player: the cover, title and artist, how far the track has played, playback keys and a volume knob | `media_player` |
-| Camera: snapshots or a video stream with an adjustable refresh rate | `camera` |
+| Camera: the picture in a frame, with keys to go live (a red dot shows while it streams), save a snapshot to Home Assistant's `www/snapshots` folder and make it bigger. The settings set the live frame rate. | `camera` |
 | Line chart of a sensor's history. Press the chart key on a numeric sensor widget to add one. | `sensor` |
 | Timer: turn the knob to set the minutes, then press it to start. While the timer runs, the knob turns back down. Keys pause it, add a minute or cancel it. | `timer` |
 | Weather: now, with how it feels, today's high and low and when rain starts; the next six hours and the next three days with their range | `weather` |
@@ -83,7 +84,7 @@ Some widgets have physical controls you use like real ones. A **knob** turns thr
 | Update: installed and latest version, install or skip | `update` |
 | To-do list | `todo` |
 | Calendar: the current or next event | `calendar` |
-| Person and device tracker: avatar, state and a 2D or 3D map | `person`, `device_tracker` |
+| Person and device tracker: the portrait ringed in the zone's colour (green home, blue at a named zone, grey away), a 2D or 3D map, the room from a [Bermuda](https://github.com/agittins/bermuda) BLE tracker, since when they're there, and the phone's battery | `person`, `device_tracker` |
 | Sun: its arc across the sky with sunrise and sunset | `sun` |
 | Air quality: the air quality index, its band and where it sits on the scale, and the pollutants measured | `air_quality` |
 | Display only | `zone`, `event`, `image` |

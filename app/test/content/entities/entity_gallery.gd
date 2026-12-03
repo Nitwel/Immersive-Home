@@ -142,6 +142,8 @@ func _initial_states() -> Dictionary:
 		"camera.idle": {"state": "idle", "attributes": {"friendly_name": "Front door"}},
 		"camera.unavailable": {"state": "unavailable", "attributes": {"friendly_name": "Garage"}},
 		"camera.settings": {"state": "idle", "attributes": {"friendly_name": "Camera settings"}},
+		"camera.garden": {"state": "streaming", "attributes": {"friendly_name": "Garden", "entity_picture": "res://assets/ComfyUI_00480_2.png"}},
+		"binary_sensor.garden_motion": {"state": "off", "last_changed": now - 120, "attributes": {"friendly_name": "Garden motion", "device_class": "motion"}},
 
 		"button.text": {"state": "unknown", "attributes": {"friendly_name": "Restart"}},
 		"button.icon": {"state": "unknown", "attributes": {"friendly_name": "icon:power_settings_new"}},
@@ -201,7 +203,11 @@ func _initial_states() -> Dictionary:
 
 		# Made-up positions around a public landmark (Brandenburg Gate, Berlin)
 		"zone.home": {"state": "2", "attributes": {"friendly_name": "Home", "latitude": 52.5163, "longitude": 13.3777, "radius": 120, "icon": "mdi:home", "passive": false}},
-		"person.alice": {"state": "home", "attributes": {"friendly_name": "Alice Example", "latitude": 52.5164, "longitude": 13.3781, "gps_accuracy": 25, "source": "device_tracker.alice_phone"}},
+		"person.alice": {"state": "home", "last_changed": now - 5400, "attributes": {"friendly_name": "Alice Example", "latitude": 52.5164, "longitude": 13.3781, "gps_accuracy": 25, "source": "device_tracker.alice_phone",
+			"device_trackers": ["device_tracker.alice_phone"]}},
+		"device_tracker.alice_phone": {"state": "home", "attributes": {"friendly_name": "Alice Example phone", "source_type": "gps", "battery_level": 64}},
+		# Bermuda's area sensor for Alice's phone: the room it is in
+		"sensor.alice_phone_area": {"state": "Living room", "attributes": {"friendly_name": "Alice phone area"}},
 		"person.bob": {"state": "not_home", "attributes": {"friendly_name": "Bob", "latitude": 52.5215, "longitude": 13.4110, "gps_accuracy": 60, "source": "device_tracker.bob_phone"}},
 		"device_tracker.work_phone": {"state": "Work", "attributes": {"friendly_name": "Work phone", "source_type": "gps", "latitude": 52.5096, "longitude": 13.3760, "gps_accuracy": 15, "battery_level": 80}},
 		"device_tracker.router": {"state": "home", "attributes": {"friendly_name": "Laptop", "source_type": "router", "ip": "192.0.2.10"}},
@@ -360,7 +366,9 @@ func _build_gallery():
 	_entity_cell("Binary sensor", [["Door open", "binary_sensor.on"], ["Motion clear", "binary_sensor.off"], ["Leak", "binary_sensor.leak"], ["Unavailable", "binary_sensor.unavailable"]])
 	_entity_cell("Media player", [["Playing", "media_player.playing"], ["Paused", "media_player.paused"],
 		["Off", "media_player.off"], ["Settings open", "media_player.settings", true]])
-	_entity_cell("Camera", [["No picture", "camera.idle"], ["Unavailable", "camera.unavailable"], ["Settings open", "camera.settings", true]])
+	_entity_cell("Camera", [["Picture", "camera.garden"], ["Live", "camera.garden", false, null, {"cam_active": true}], ["No picture", "camera.idle"],
+		["Unavailable", "camera.unavailable"], ["Settings open", "camera.settings", true]])
+	_entity_cell("Big camera", [["Bigger", "camera.garden", false, null, {"big": true}]])
 	_entity_cell("Button", [["Text", "button.text"], ["Icon", "button.icon"]])
 	_entity_cell("Number", [["0–100 %", "number.percent"], ["15–30 °C, step 0.5", "number.float"]])
 	_entity_cell("Timer", [["Idle", "timer.idle"], ["Active", "timer.active"], ["Paused", "timer.paused"]])
@@ -432,6 +440,15 @@ func _build_gallery():
 	# Readings from afar: the value at a glance, the trend or the outlook when pointed at
 	var climate_sensor = {"title": "Bathroom", "icon": "thermostat", "children": [{"id": "sensor.temperature"}, {"id": "sensor.humidity"}]}
 	var weather = {"title": "Weather", "icon": "partly_cloudy_day", "children": [{"id": "weather.sunny"}]}
+	var garden = {"title": "Garden", "icon": "photo_camera", "children": [{"id": "camera.garden"}, {"id": "binary_sensor.garden_motion"}, {"id": "light.dimmable"}]}
+	_entity_cell("People and cameras from afar", [
+		["Alice: far", "device_card.alice_orb", false, null, {"title": "Alice", "icon": "person", "preview_stage": 0, "children": [{"id": "person.alice"}]}],
+		["Alice: pointed at", "device_card.alice_shortcuts", false, null, {"title": "Alice", "icon": "person", "preview_stage": 1, "children": [{"id": "person.alice"}]}],
+		["Bob away: far", "device_card.bob_orb", false, null, {"title": "Bob", "icon": "person", "preview_stage": 0, "children": [{"id": "person.bob"}]}],
+		["Phone at work: far", "device_card.phone_orb", false, null, {"title": "Work phone", "icon": "location_on", "preview_stage": 0, "children": [{"id": "device_tracker.work_phone"}]}],
+		["Garden camera: far", "device_card.garden_orb", false, null, garden.merged({"preview_stage": 0})],
+		["Garden camera: pointed at", "device_card.garden_shortcuts", false, null, garden.merged({"preview_stage": 1})],
+	])
 	_entity_cell("Sensors from afar", [
 		["Climate sensor: far", "device_card.climate_orb", false, null, climate_sensor.merged({"preview_stage": 0})],
 		["Climate sensor: pointed at", "device_card.climate_shortcuts", false, null, climate_sensor.merged({"preview_stage": 1})],
