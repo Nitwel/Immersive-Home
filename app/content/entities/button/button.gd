@@ -1,5 +1,5 @@
 extends Entity
-## button, input_button, scene, script: a push button on a little plate.
+## button, input_button: a push button on a little plate.
 ##
 ## Within reach, push the cap in with a fingertip: it travels with the finger and
 ## fires once it is most of the way in, then wants to come back out before it fires

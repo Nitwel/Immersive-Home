@@ -11,11 +11,29 @@ const IconFont = preload ("res://assets/icons/icons.tres")
 ## Label3D's font when none is set (the project's theme font).
 const DefaultFont = preload ("res://assets/fonts/Montserrat-Medium.ttf")
 const DeviceUtils = preload ("res://content/ui/menu/edit/device_utils.gd")
+const CaptionFont = preload ("res://assets/fonts/Montserrat-SemiBold.ttf")
+
+## The look shared by the widgets: a dark card, keys a shade lighter, light text and
+## muted grey captions.
+const CARD_COLOR = Color(0.11, 0.118, 0.145, 0.96)
+const CARD_BORDER = Color(1, 1, 1, 0.1)
+const KEY_COLOR = Color(0.17, 0.18, 0.216, 1)
+const KEY_BORDER = Color(1, 1, 1, 0.14)
+const TEXT_COLOR = Color(0.93, 0.94, 0.96)
+const MUTED_COLOR = Color(0.66, 0.68, 0.72)
+## Text on an accent-coloured key or chip.
+const ON_ACCENT = Color(0.09, 0.075, 0.04)
 
 ## Glass card of [param size] centred on the parent; also sizes the entity's collision
 ## shape so the whole card can be grabbed and moved.
 static func card(entity: Node3D, size: Vector2) -> Panel3D:
 	var panel = glass(entity, size)
+	panel.corner_radius = 0.016
+	panel.fill = CARD_COLOR
+	panel.fill_border = CARD_BORDER
+	# Drawn before everything on it: both are see-through, and sorted by distance the card
+	# would cover the keys on its far side when seen at an angle
+	panel.material_override.render_priority = 1
 
 	var collision: CollisionShape3D = entity.get_node("CollisionShape3D")
 	collision.shape = BoxShape3D.new()
@@ -62,7 +80,127 @@ static func icon_button(parent: Node3D, icon_name: String, position: Vector3, si
 	button.echo = echo
 	button.position = position
 	parent.add_child(button)
+	style_key(button)
 	return button
+
+## A key: a dark rounded square that sinks when pressed. [param accent] fills it, for the
+## active one of a group (a mode, play while paused); Color(0, 0, 0, 0) for a plain key.
+static func style_key(button: Button3D, accent := Color(0, 0, 0, 0)):
+	var panel: Panel3D = button.get_node("Body/Panel3D")
+	panel.corner_radius = minf(button.size.x, button.size.y) * 0.28
+	panel.fill = accent if accent.a > 0 else KEY_COLOR
+	panel.fill_border = Color(accent, 0.6) if accent.a > 0 else KEY_BORDER
+	button.get_node("Body/Label").modulate = ON_ACCENT if accent.a > 0 else TEXT_COLOR
+
+## A key with a word on it, sized to fit; [param icon_name] goes in front when given.
+static func text_key(parent: Node3D, text: String, position: Vector3, height := 0.03, font_size := 14) -> Button3D:
+	var button: Button3D = ButtonScene.instantiate()
+	var width = text_width(text, font_size) + height * 0.9
+	button.size = Vector3(width, height, 0.01)
+	button.font_size = font_size
+	button.label = text
+	button.position = position
+	parent.add_child(button)
+	style_key(button)
+	return button
+
+## A chip: a small pill for one choice of a few (an effect, a preset, a fan level).
+## [method set_chip] fills the selected one.
+static func chip(parent: Node3D, text: String, position: Vector3, font_size := 13) -> Button3D:
+	var height = 0.024
+	var button: Button3D = ButtonScene.instantiate()
+	button.size = Vector3(text_width(text, font_size) + 0.016, height, 0.006)
+	button.font_size = font_size
+	button.label = text
+	button.position = position
+	parent.add_child(button)
+	button.get_node("Body/Label").width = 1000
+	button.get_node("Body/Label").autowrap_mode = TextServer.AUTOWRAP_OFF
+	set_chip(button, false)
+	return button
+
+static func set_chip(button: Button3D, selected: bool, accent := Color(1.0, 0.78, 0.3)):
+	var panel: Panel3D = button.get_node("Body/Panel3D")
+	panel.corner_radius = button.size.y / 2
+	panel.fill = accent if selected else Color(0.2, 0.21, 0.25, 1)
+	panel.fill_border = Color(0, 0, 0, 0) if selected else Color(1, 1, 1, 0.1)
+	button.get_node("Body/Label").modulate = ON_ACCENT if selected else Color(0.87, 0.88, 0.91)
+
+## Lays [param chips] out in rows from [param origin] (the first chip's left edge),
+## wrapping at [param width]. Returns the height used.
+static func flow(chips: Array, origin: Vector3, width: float, gap := 0.006) -> float:
+	var x = 0.0
+	var y = 0.0
+	for chip_node in chips:
+		var w = chip_node.size.x
+		if x > 0 and x + w > width:
+			x = 0.0
+			y -= chip_node.size.y + gap
+		chip_node.position = origin + Vector3(x + w / 2, y, 0)
+		x += w + gap
+	return -y + (chips[0].size.y if not chips.is_empty() else 0.0)
+
+## A round colour swatch to tap; [method set_swatch] rings the selected one in white.
+static func swatch(parent: Node3D, color: Color, position: Vector3, diameter := 0.026) -> Button3D:
+	var button: Button3D = ButtonScene.instantiate()
+	button.size = Vector3(diameter, diameter, 0.006)
+	button.label = ""
+	button.position = position
+	parent.add_child(button)
+	var panel: Panel3D = button.get_node("Body/Panel3D")
+	panel.corner_radius = diameter / 2
+	panel.fill = color
+	set_swatch(button, false)
+	return button
+
+static func set_swatch(button: Button3D, selected: bool):
+	var panel: Panel3D = button.get_node("Body/Panel3D")
+	panel.fill_border = Color.WHITE if selected else Color(1, 1, 1, 0.15)
+	panel.border = 3.0 if selected else 0.6
+
+## A pill switch with a round thumb that slides to the right when on; see
+## [method set_toggle]. It is a button, so it sinks under a finger like a key.
+static func toggle(parent: Node3D, position: Vector3, height := 0.026) -> Button3D:
+	var button: Button3D = ButtonScene.instantiate()
+	button.size = Vector3(height * 1.75, height, 0.008)
+	button.label = ""
+	button.position = position
+	parent.add_child(button)
+	button.get_node("Body/Panel3D").corner_radius = height / 2
+	var thumb: Panel3D = PanelScene.instantiate()
+	thumb.name = "Thumb"
+	# Its setters need the material, made when it enters the tree
+	button.get_node("Body").add_child(thumb)
+	var diameter = height - 0.006
+	thumb.size = Vector2(diameter, diameter)
+	thumb.corner_radius = diameter / 2
+	thumb.fill_border = Color(0, 0, 0, 0)
+	# Over the track, which is drawn with the other keys
+	thumb.material_override.render_priority = 12
+	thumb.position.z = button.size.z / 2 + 0.0005
+	set_toggle(button, false)
+	return button
+
+static func set_toggle(button: Button3D, on: bool, accent := Color(1.0, 0.78, 0.3)):
+	var panel: Panel3D = button.get_node("Body/Panel3D")
+	panel.fill = accent if on else Color(0.24, 0.25, 0.29, 1)
+	panel.fill_border = Color(0, 0, 0, 0) if on else Color(1, 1, 1, 0.12)
+	var thumb: Panel3D = button.get_node("Body/Thumb")
+	var travel = (button.size.x - button.size.y) / 2
+	thumb.position.x = travel if on else -travel
+	thumb.fill = Color(0.96, 0.96, 0.97) if on else Color(0.7, 0.72, 0.76)
+
+## A small uppercase heading over a group of controls ("COLOUR", "EFFECTS").
+static func caption(parent: Node3D, text: String, position: Vector3, alignment := HORIZONTAL_ALIGNMENT_LEFT) -> Label3D:
+	var node = label(parent, text.to_upper(), 12, position, alignment)
+	node.font = CaptionFont
+	node.modulate = MUTED_COLOR
+	return node
+
+## Width in metres of [param text] at [param font_size] in the default font.
+static func text_width(text: String, font_size: int, font: Font = null) -> float:
+	var used = font if font != null else DefaultFont
+	return used.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x * 0.001
 
 static func select(parent: Node3D, position: Vector3, width: float) -> Select3D:
 	var node: Select3D = SelectScene.instantiate()
@@ -127,7 +265,8 @@ static func set_shown(node: Node3D, shown: bool):
 
 ## Dims a button's icon, e.g. while it can't be used.
 static func dim_button(button: Button3D, dimmed: bool):
-	button.get_node("Body/Label").modulate = Color(1, 1, 1, 0.4 if dimmed else 1.0)
+	# Only the alpha: an accent key keeps its dark text
+	button.get_node("Body/Label").modulate.a = 0.4 if dimmed else 1.0
 
 ## Makes [param node] wrap its text at [param width] meters.
 static func wrap(node: Label3D, width: float):

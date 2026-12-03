@@ -26,6 +26,10 @@ signal on_pressed(from_afar: bool)
 
 const ClickSound = preload ("res://assets/sound/click.wav")
 const FingerCollision = preload ("res://lib/utils/touch/finger_collision.gd")
+const ValueFont = preload ("res://assets/fonts/Montserrat-SemiBold.ttf")
+const IconFont = preload ("res://assets/icons/icons.tres")
+## Label3D's font when none is set, to measure the unit's width.
+const UnitFont = preload ("res://assets/fonts/Montserrat-Medium.ttf")
 
 ## The default angle between [member min] and [member max]; see [member sweep_degrees].
 const SWEEP = deg_to_rad(270.0)
@@ -45,8 +49,7 @@ const TRACK_COLOR = Color(1, 1, 1, 0.18)
 	set(new_value):
 		accent = new_value
 		if is_node_ready():
-			_update_arc()
-			_light_stops()
+			_update_value()
 
 @export var min: float = 0.0:
 	set(new_value):
@@ -93,6 +96,12 @@ const TRACK_COLOR = Color(1, 1, 1, 0.18)
 		if is_node_ready():
 			_update_stops()
 
+## Value between two [member stops]; 0 puts one at every step.
+@export var stop_every := 0.0:
+	set(new_value):
+		stop_every = new_value
+		_update_stops()
+
 ## The arc filling up to the value. A selector, whose stops are choices rather than an
 ## amount, hides it.
 @export var show_arc: bool = true:
@@ -101,13 +110,48 @@ const TRACK_COLOR = Color(1, 1, 1, 0.18)
 		if is_node_ready():
 			_arc.visible = show_arc
 
-## Text after the value in the label, e.g. "%" or "°C".
-@export var label_unit: String = ""
+## Text under the value on the face, e.g. "%" or "°C", or a hint ("press to switch off").
+@export var label_unit: String = "":
+	set(new_value):
+		label_unit = new_value
+		if is_node_ready():
+			_update_value()
+
+## How the value is written on the face; "%s %%" gives "65 %".
+@export var value_format: String = "%s":
+	set(new_value):
+		value_format = new_value
+		if is_node_ready():
+			_update_value()
+
+## Text on the face in place of the value, e.g. a range "20–24°"; empty shows the value.
+@export var face_text: String = "":
+	set(new_value):
+		face_text = new_value
+		if is_node_ready():
+			_update_value()
+
+## A few words on the face above the value ("heating to"), in place of an icon.
+@export var face_title: String = "":
+	set(new_value):
+		face_title = new_value
+		if is_node_ready():
+			_update()
+
+## An icon (icon font name) on the face above the value, in the accent colour.
+@export var face_icon: String = "":
+	set(new_value):
+		face_icon = new_value
+		if is_node_ready():
+			_update()
+
 @export var show_label: bool = true:
 	set(new_value):
 		show_label = new_value
 		if is_node_ready():
 			_label.visible = show_label
+			_unit_label.visible = show_label
+			_icon_label.visible = show_label and face_icon != ""
 
 ## How many degrees the knob turns per degree of wrist roll from a distance.
 @export var twist_gain: float = 1.0
@@ -121,11 +165,16 @@ const TRACK_COLOR = Color(1, 1, 1, 0.18)
 		disabled = new_value
 		if is_node_ready():
 			_update_value()
+## Shows its value as usual and takes presses, but can't be turned: a running timer's
+## knob, which turns back by itself.
+@export var read_only: bool = false
 
 var _dial: Node3D
 var _cap: MeshInstance3D
 var _arc: MeshInstance3D
 var _label: Label3D
+var _unit_label: Label3D
+var _icon_label: Label3D
 var _stops_root: Node3D
 var _body: StaticBody3D
 var _body_shape: CollisionShape3D
@@ -219,7 +268,7 @@ func turn(clockwise: float):
 	_set_from_input(value + clockwise / sweep() * (max - min))
 
 func _set_from_input(new_value: float):
-	if disabled:
+	if disabled or read_only:
 		return
 	var old_value = value
 	value = new_value
@@ -409,27 +458,35 @@ func _build():
 	_dial.name = "Dial"
 	add_child(_dial)
 
+	# The body, whose top is the smooth face recessed inside the grip collar
 	_cap = MeshInstance3D.new()
 	_cap.mesh = CylinderMesh.new()
 	_cap.rotation.x = PI / 2
 	var material = StandardMaterial3D.new()
-	material.albedo_color = Color(0.22, 0.2, 0.28)
-	material.metallic = 0.7
-	material.roughness = 0.32
+	material.albedo_color = Color(0.13, 0.14, 0.17)
+	material.metallic = 0.15
+	material.roughness = 0.6
 	material.rim_enabled = true
-	material.rim = 0.4
+	material.rim = 0.25
 	_cap.material_override = material
 	_dial.add_child(_cap)
 
-	# Ridges around the rim, so it looks like something to grip
+	# A collar of ridges around the face, so it looks like something to grip
 	var ridges = MultiMeshInstance3D.new()
 	ridges.name = "Ridges"
 	ridges.multimesh = MultiMesh.new()
 	ridges.multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	ridges.multimesh.mesh = BoxMesh.new()
-	ridges.material_override = material
+	var ridge_material = StandardMaterial3D.new()
+	ridge_material.albedo_color = Color(0.3, 0.315, 0.36)
+	ridge_material.metallic = 0.35
+	ridge_material.roughness = 0.42
+	ridge_material.rim_enabled = true
+	ridge_material.rim = 0.35
+	ridges.material_override = ridge_material
 	_dial.add_child(ridges)
 
+	# The pointer: a short tick on the collar, glowing in the accent colour
 	var indicator = MeshInstance3D.new()
 	indicator.name = "Indicator"
 	indicator.mesh = BoxMesh.new()
@@ -457,18 +514,34 @@ func _build():
 	arc_material.vertex_color_use_as_albedo = true
 	arc_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	arc_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# Drawn after the card behind it, which is see-through too
+	arc_material.render_priority = 20
 	_arc.material_override = arc_material
 	_arc.visible = show_arc
 	add_child(_arc)
 
+	# The value on the face, which doesn't turn with the dial, and its unit below it
 	_label = Label3D.new()
 	_label.pixel_size = 0.001
-	_label.font_size = 16
 	_label.outline_size = 0
 	_label.render_priority = 30
 	_label.outline_render_priority = 29
+	_label.font = ValueFont
 	_label.visible = show_label
 	add_child(_label)
+	_unit_label = Label3D.new()
+	_unit_label.pixel_size = 0.001
+	_unit_label.outline_size = 0
+	_unit_label.render_priority = 30
+	_unit_label.modulate = Color(0.66, 0.68, 0.72)
+	_unit_label.visible = show_label
+	add_child(_unit_label)
+	_icon_label = Label3D.new()
+	_icon_label.pixel_size = 0.001
+	_icon_label.outline_size = 0
+	_icon_label.render_priority = 30
+	_icon_label.font = IconFont
+	add_child(_icon_label)
 
 	_body = StaticBody3D.new()
 	# Pointable (interface), and solid to fingers, which rest on it instead of going in
@@ -510,7 +583,8 @@ func _update():
 	cap.bottom_radius = radius
 	var bar_grip = grip == Grip.BAR
 	# A thumb-turn's rosette is flat, its bar stands out
-	var cap_depth = depth * 0.3 if bar_grip else depth
+	# A dial's face sits a little below the top of its collar
+	var cap_depth = depth * 0.3 if bar_grip else depth * 0.8
 	cap.height = cap_depth
 	cap.radial_segments = 48
 	_cap.position = Vector3(0, 0, cap_depth / 2)
@@ -521,25 +595,39 @@ func _update():
 	bar.position = Vector3(0, 0, cap_depth + depth * 0.35)
 
 	var ridges: MultiMesh = _dial.get_node("Ridges").multimesh
-	var count = 36
-	(ridges.mesh as BoxMesh).size = Vector3(radius * 0.06, radius * 0.08, depth * 0.8)
+	# Fine ridges from the face's edge to the rim, standing up past the face
+	var count = 56
+	var ridge_inner = radius * 0.74
+	(ridges.mesh as BoxMesh).size = Vector3(TAU * radius / count * 0.55, radius - ridge_inner, depth)
 	ridges.instance_count = count
 	for i in count:
 		var angle = TAU * i / count
 		var direction = Vector3(sin(angle), cos(angle), 0)
-		var placement = Transform3D(Basis(Vector3.BACK, -angle), direction * radius * 0.99 + Vector3(0, 0, depth * 0.45))
+		var placement = Transform3D(Basis(Vector3.BACK, -angle), direction * (ridge_inner + radius) / 2 + Vector3(0, 0, depth / 2))
 		ridges.set_instance_transform(i, placement)
 
 	var indicator: MeshInstance3D = _dial.get_node("Indicator")
-	(indicator.mesh as BoxMesh).size = Vector3(radius * 0.09, radius * 0.38, 0.001)
-	indicator.position = Vector3(0, radius * 0.6, depth + 0.0006)
-	(indicator.material_override as StandardMaterial3D).albedo_color = Color(0.12, 0.12, 0.15) if bar_grip else Color.WHITE
+	(indicator.mesh as BoxMesh).size = Vector3(radius * 0.1, radius * 0.24, 0.001)
+	indicator.position = Vector3(0, (ridge_inner + radius) / 2, depth + 0.0006)
+	_color_indicator()
 	if bar_grip:
 		(indicator.mesh as BoxMesh).size = Vector3(radius * 0.12, radius * 0.5, 0.001)
 		indicator.position = Vector3(0, radius * 0.45, cap_depth + depth * 0.7 + 0.0006)
 
-	_label.position = Vector3(0, -radius - 0.014, 0.002)
-
+	# With an icon the value moves down a little and is smaller, to make room
+	var has_icon = (face_icon != "" or face_title != "") and grip == Grip.RIDGES
+	var face_z = depth * 0.8 + 0.0008
+	_icon_label.visible = has_icon and show_label
+	_icon_label.text = face_icon if face_icon != "" else face_title
+	_icon_label.font = IconFont if face_icon != "" else UnitFont
+	_icon_label.font_size = maxi(8, roundi(radius * (0.38 if face_icon != "" else 0.17) / _icon_label.pixel_size))
+	if face_icon == "":
+		_icon_label.position.y = radius * 0.32
+	_icon_label.position = Vector3(0, radius * (0.36 if face_icon != "" else 0.32), face_z)
+	_label.font_size = maxi(8, roundi(radius * (0.42 if has_icon else 0.6) / _label.pixel_size))
+	_label.position = Vector3(0, -radius * 0.02 if has_icon else radius * 0.1, face_z)
+	_unit_label.font_size = maxi(6, roundi(radius * (0.17 if has_icon else 0.26) / _unit_label.pixel_size))
+	_unit_label.position = Vector3(0, -radius * 0.3, face_z)
 	(_body_shape.shape as CylinderShape3D).radius = radius
 	(_body_shape.shape as CylinderShape3D).height = depth
 	_body_shape.position = Vector3(0, 0, depth / 2)
@@ -558,10 +646,41 @@ func _update_value():
 		return
 	_dial.rotation.z = -angle_of(value)
 	var text = str(snappedf(value, step)) if step < 1 else str(roundi(value))
-	_label.text = (text + " " + label_unit).strip_edges()
+	_label.text = face_text if face_text != "" else value_format % text
+	if _icon_label != null:
+		_icon_label.modulate = Color(0.66, 0.68, 0.72) if face_icon == "" or disabled else accent
+	_unit_label.text = label_unit
+	_fit_unit()
 	_label.modulate.a = 0.4 if disabled else 1.0
+	_color_indicator()
 	_light_stops()
 	_update_arc()
+
+## A long value or text under it (a hint) shrinks to fit across the face.
+func _fit_unit():
+	var radius = size.x / 2
+	var has_icon = (face_icon != "" or face_title != "") and grip == Grip.RIDGES
+	var value_size = maxi(8, roundi(radius * (0.42 if has_icon else 0.6) / _label.pixel_size))
+	var value_width = ValueFont.get_string_size(_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, value_size).x * _label.pixel_size
+	if value_width > radius * 1.35:
+		value_size = maxi(6, floori(value_size * radius * 1.35 / value_width))
+	_label.font_size = value_size
+	var font_size = maxi(6, roundi(radius * (0.17 if has_icon else 0.26) / _unit_label.pixel_size))
+	var room = radius * 1.25
+	var width = UnitFont.get_string_size(label_unit, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x * _unit_label.pixel_size
+	if width > room:
+		font_size = maxi(5, floori(font_size * room / width))
+	_unit_label.font_size = font_size
+
+## The pointer glows in the accent colour; a thumb-turn's is a dark mark on its bar.
+func _color_indicator():
+	if _dial == null:
+		return
+	var material: StandardMaterial3D = _dial.get_node("Indicator").material_override
+	if grip == Grip.BAR:
+		material.albedo_color = Color(0.12, 0.12, 0.15)
+	else:
+		material.albedo_color = Color(0.6, 0.6, 0.65) if disabled else accent.lightened(0.15)
 
 ## The track around the knob, filled up to the value.
 func _update_arc():
@@ -569,8 +688,8 @@ func _update_arc():
 		return
 	var mesh: ImmediateMesh = _arc.mesh
 	mesh.clear_surfaces()
-	var inner = size.x / 2 + 0.004
-	var outer = inner + 0.004
+	var inner = size.x / 2 + 0.005
+	var outer = inner + 0.0045
 	var start = -sweep() / 2
 	var current = angle_of(value)
 	var segments = 64
@@ -595,9 +714,9 @@ func _update_stops():
 	for child in _stops_root.get_children():
 		_stops_root.remove_child(child)
 		child.queue_free()
-	var radius = size.x / 2 + 0.016
+	var radius = size.x / 2 + 0.019
 	for i in stops.size():
-		var stop_value = min + i * step
+		var stop_value = min + i * (stop_every if stop_every > 0 else step)
 		var angle = angle_of(stop_value)
 		var label = Label3D.new()
 		label.text = stops[i]

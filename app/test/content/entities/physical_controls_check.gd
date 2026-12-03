@@ -26,7 +26,10 @@ const STATES = {
 	"cover.blind": {"state": "open", "attributes": {"friendly_name": "Blind", "current_position": 60}},
 	"cover.garage": {"state": "closed", "attributes": {"friendly_name": "Garage", "device_class": "garage", "supported_features": 11}},
 	"lock.door": {"state": "locked", "attributes": {"friendly_name": "Door"}},
-	"scene.movie": {"state": "unknown", "attributes": {"friendly_name": "Movie time"}},
+	"input_button.bell": {"state": "unknown", "attributes": {"friendly_name": "Ring doorbell"}},
+	"scene.movie": {"state": "unknown", "attributes": {"friendly_name": "Movie time", "entity_id": ["light.a", "light.b", "media_player.tv", "cover.blind"]}},
+	"script.night": {"state": "off", "attributes": {"friendly_name": "Good night"}},
+	"counter.cups": {"state": "7", "attributes": {"friendly_name": "Cups", "step": 1, "minimum": 0}},
 	"alarm_control_panel.shed": {"state": "armed_away", "attributes": {"friendly_name": "Shed", "code_format": "number", "_code": "1234", "supported_features": 3}},
 	"select.long": {"state": "a", "attributes": {"friendly_name": "Long", "options": ["a", "b", "c", "d", "e", "f", "g"]}},
 }
@@ -62,6 +65,8 @@ func _ready():
 	await _check_lock()
 	await _check_button()
 	await _check_alarm()
+	await _check_routines()
+	await _check_counter()
 
 	print("%d failures" % _failures)
 	get_tree().quit(_failures)
@@ -139,7 +144,7 @@ func _check_climate():
 
 	calls.clear()
 	room.knob.turn(room.knob.SWEEP / 23.0 * 2.0) # two degrees, as 270° spans 23
-	_check(room.target_label.text == "23°", "turning shows the new setpoint at once: %s" % room.target_label.text)
+	_check(room.target_text() == "23°", "turning shows the new setpoint at once: %s" % room.target_text())
 	await get_tree().create_timer(room.SEND_DELAY + 0.5).timeout
 	_check(calls.size() == 1 && is_equal_approx(calls[0][2].get("temperature", 0), 23.0), "and sends it once the hand rests: %s" % [calls])
 	room.queue_free()
@@ -209,17 +214,17 @@ func _check_select():
 func _check_timer():
 	var egg = await _spawn("timer.egg")
 	var knob = egg.knob
-	_check(knob.value == 5 && !knob.disabled, "an idle timer's knob shows its minutes: %s" % knob.value)
+	_check(knob.value == 5 && !knob.read_only, "an idle timer's knob shows its minutes: %s" % knob.value)
 	knob.emit_interval = 0
 	knob.turn(knob.SWEEP / 120.0 * 5.0)
-	_check(egg.time_label.text == "0:10:00", "winding it shows the new time: %s" % egg.time_label.text)
+	_check(knob.face_text == "10:00", "winding it shows the new time: %s" % knob.face_text)
 	calls.clear()
 	knob.on_pressed.emit(true)
 	_check(calls.size() == 1 && calls[0][1] == "start" && calls[0][2].get("duration") == "0:10:00",
 		"pressing the knob starts it for the wound time: %s" % [calls])
 	for i in 10:
 		await get_tree().process_frame
-	_check(egg.running && knob.disabled && knob.value == 10, "while it runs the knob shows the minutes left: %s" % knob.value)
+	_check(egg.running && knob.read_only && knob.value == 10, "while it runs the knob shows the minutes left: %s" % knob.value)
 	calls.clear()
 	knob.on_pressed.emit(true)
 	_check(calls.size() == 1 && calls[0][1] == "pause", "pressing it again pauses: %s" % [calls])
@@ -293,25 +298,46 @@ func _check_lock():
 	knob._turn_by_hand(-deg_to_rad(30), 0.5) # a third of the way back
 	knob.on_released.emit(knob.value)
 	_check(calls.is_empty() && knob.value == 1, "turned only a little, it springs back and stays locked: %s" % [calls])
+
+	# All the way back, but let go at once: it springs back
+	var hand = Node3D.new()
+	add_child(hand)
+	knob._ray = hand # held from afar
 	knob._start_turn()
-	knob._turn_by_hand(-deg_to_rad(70), 0.5)
-	_check(calls.is_empty(), "nothing moves while the hand still holds it")
+	knob._turn_by_hand(-deg_to_rad(90), 0.5)
+	await get_tree().create_timer(0.3).timeout
+	_check(calls.is_empty() && door.state_label.text == "Hold to unlock…", "held upright, it asks to keep holding: %s" % door.state_label.text)
+	knob._ray = null
 	knob.on_released.emit(knob.value)
-	_check(calls.size() == 1 && calls[0][1] == "unlock", "turned upright and let go, it unlocks: %s" % [calls])
-	for i in 5:
-		await get_tree().process_frame
-	_check(knob.disabled, "while unlocking it can't be turned")
+	await get_tree().process_frame
+	_check(calls.is_empty() && knob.value == 1 && door.state_label.text == "Locked", "let go too soon, it springs back locked: %s %s %s" % [calls, knob.value, door.state_label.text])
+
+	# Held upright long enough, it unlocks
+	knob._ray = hand
+	knob._start_turn()
+	knob._turn_by_hand(-deg_to_rad(90), 0.5)
+	await get_tree().create_timer(1.2).timeout
+	_check(calls.size() == 1 && calls[0][1] == "unlock", "held upright for a second, it unlocks: %s" % [calls])
+	knob._ray = null
+	knob.on_released.emit(knob.value)
+	_check(calls.size() == 1, "letting go after doesn't send again")
 	await get_tree().create_timer(1.3).timeout
 	_check(door.state == "unlocked" && knob.value == 0 && !knob.disabled, "unlocked, the bar stands upright: %s" % knob.value)
+
 	calls.clear()
 	knob.on_pressed.emit(false)
 	_check(calls.is_empty(), "poking it up close doesn't lock it")
 	knob.on_pressed.emit(true)
-	_check(calls.size() == 1 && calls[0][1] == "lock", "a click from afar does: %s" % [calls])
+	_check(calls.size() == 1 && calls[0][1] == "lock", "a click from afar locks it: %s" % [calls])
+	await get_tree().create_timer(1.3).timeout
+	calls.clear()
+	knob.on_pressed.emit(true)
+	door.quick_action()
+	_check(calls.is_empty() && door.state_label.text == "Unlock up close", "but never unlocks it: %s" % door.state_label.text)
 	door.queue_free()
 func _check_button():
-	var movie = await _spawn("scene.movie")
-	_check(movie.name_label.text == "Movie time" && movie._cap_icon.text == "palette", "a scene's button shows its icon and name")
+	var movie = await _spawn("input_button.bell")
+	_check(movie.name_label.text == "Ring doorbell" && movie._cap_icon.text == "radio_button_checked", "a button shows its icon and name")
 	var finger = Finger.new()
 	finger.type = Finger.Type.INDEX_RIGHT
 	finger.area = Area3D.new()
@@ -356,10 +382,40 @@ func _check_alarm():
 		keys[digit].on_button_down.emit()
 	_check(shed.code_label.text == "● ● ● ●", "typing shows a dot per digit, never the digits: %s" % shed.code_label.text)
 	calls.clear()
-	shed.disarm_button.on_button_up.emit()
-	_check(calls.size() == 1 && calls[0][1] == "disarm" && calls[0][2].get("code") == "1234", "disarm sends the typed code: %s" % [calls])
+	keys["check"].on_button_down.emit()
+	_check(calls.size() == 1 && calls[0][1] == "disarm" && calls[0][2].get("code") == "1234", "Enter disarms with the typed code: %s" % [calls])
 	_check(shed._code == "", "and forgets it")
 	keys["7"].on_button_down.emit()
-	keys["C"].on_button_down.emit()
-	_check(shed._code == "", "C clears it")
+	keys["backspace"].on_button_down.emit()
+	_check(shed._code == "", "backspace takes the digit back")
 	shed.queue_free()
+func _check_routines():
+	var scene = await _spawn("scene.movie")
+	_check(scene.detail_label.text == "2 lights · player · blind", "a scene says what it sets: %s" % scene.detail_label.text)
+	calls.clear()
+	scene.action_key.on_button_up.emit()
+	_check(calls.size() == 1 && calls[0][1] == "pressed", "Activate activates it: %s" % [calls])
+	scene.queue_free()
+
+	var night = await _spawn("script.night")
+	_check(night.action_key.label == "Run" && night.detail_label.text == "never run", "an idle script can be run")
+	calls.clear()
+	night.action_key.on_button_up.emit()
+	for i in 5:
+		await get_tree().process_frame
+	_check(calls.size() == 1 && calls[0][1] == "pressed" && night.action_key.label == "Stop", "running, its key stops it: %s" % [calls])
+	calls.clear()
+	night.action_key.on_button_up.emit()
+	_check(calls.size() == 1 && calls[0][1] == "off", "Stop stops it: %s" % [calls])
+	night.queue_free()
+func _check_counter():
+	var cups = await _spawn("counter.cups")
+	var shown = "".join(cups._digits.map(func(digit): return digit.text))
+	_check(shown == "07", "a counter is an odometer, a tile per digit: %s" % shown)
+	calls.clear()
+	cups.up_key.on_button_up.emit()
+	for i in 5:
+		await get_tree().process_frame
+	shown = "".join(cups._digits.map(func(digit): return digit.text))
+	_check(calls.size() == 1 && calls[0][1] == "increment" && shown == "08", "+ counts up: %s %s" % [calls, shown])
+	cups.queue_free()

@@ -36,6 +36,18 @@ const BORDER_FADE_IN = 5.0 / 2000.0
 		corner_radius = value
 		_update_corner_radius()
 
+## A solid look instead of the glass one: the panel is filled with this colour and edged
+## with [member fill_border]. Fully transparent (the default) keeps the glass look.
+@export var fill := Color(0, 0, 0, 0):
+	set(value):
+		fill = value
+		_update_style()
+
+@export var fill_border := Color(1, 1, 1, 0.1):
+	set(value):
+		fill_border = value
+		_update_style()
+
 ## Border thickness multiplier for BORDER_SIZE / BORDER_FADE_IN.
 @export var border = 0.6:
 	set(value):
@@ -58,7 +70,13 @@ func _update_corner_radius():
 	material_override.set_shader_parameter("corner_radius", corner_radius)
 
 func _update_style():
-	if active:
+	if material_override == null:
+		return
+	if fill.a > 0:
+		# Pointing at a filled panel lightens it a little
+		material_override.set_shader_parameter("color", fill.lightened(0.12) if hovering else fill)
+		material_override.set_shader_parameter("border_color", fill_border)
+	elif active:
 		material_override.set_shader_parameter("color", COLOR_ACTIVE)
 		material_override.set_shader_parameter("border_color", BORDER_COLOR_ACTIVE)
 	elif hovering:

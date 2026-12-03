@@ -77,7 +77,15 @@ func set_state(entity: String, state: Variant, attributes: Dictionary = {}):
 			_simulate_light(current, state, attributes)
 		"media_player":
 			_simulate_media_player(current, state, attributes)
-		"button", "input_button", "scene", "script":
+		"script":
+			_simulate_script(entity, current, state)
+		"counter":
+			var counter_step = int(attrs.get("step", 1))
+			match state:
+				"increment": current.state = str(int(current.state) + counter_step)
+				"decrement": current.state = str(int(current.state) - counter_step)
+				"reset": current.state = str(attrs.get("initial", 0))
+		"button", "input_button", "scene":
 			current.state = Time.get_datetime_string_from_system(true) + "+00:00"
 		"number", "input_number", "text", "input_text", "date", "time", "datetime":
 			current.state = str(state)
@@ -246,6 +254,18 @@ func _simulate_media_player(current: Dictionary, state, service_data: Dictionary
 				attrs["media_title"] = tracks[index][0]
 				attrs["media_artist"] = tracks[index][1]
 
+## A script runs for a few seconds, then is off again.
+func _simulate_script(entity: String, current: Dictionary, state):
+	if state == "off":
+		current.state = "off"
+	elif state == "pressed":
+		current.state = "on"
+		current.attributes["last_triggered"] = Time.get_datetime_string_from_system(true) + "+00:00"
+		get_tree().create_timer(3.0).timeout.connect(func():
+			if entities.has(entity) and entities[entity].state == "on":
+				update_entity(entity, "off")
+		)
+
 func _simulate_timer(current: Dictionary, state, service_data: Dictionary = {}):
 	var attrs: Dictionary = current.attributes
 	# Like Home Assistant, a start with a duration runs for it until the timer is idle again
@@ -267,6 +287,12 @@ func _simulate_timer(current: Dictionary, state, service_data: Dictionary = {}):
 				attrs["remaining"] = _format_duration(left)
 			attrs["finishes_at"] = null
 			current.state = "paused"
+		"change":
+			# Like Home Assistant: only a running timer, and never past its duration
+			if current.state == "active" and attrs.get("finishes_at") != null:
+				var ends = Time.get_unix_time_from_datetime_string(attrs["finishes_at"]) + _parse_duration(service_data.get("duration", "0:00:00"))
+				ends = mini(ends, int(now + duration))
+				attrs["finishes_at"] = Time.get_datetime_string_from_unix_time(ends) + "+00:00"
 		"cancel":
 			attrs["finishes_at"] = null
 			attrs["duration"] = attrs["_configured"]
@@ -284,6 +310,9 @@ func _simulate_climate(current: Dictionary, state, service_data: Dictionary):
 			var mode = service_data.get("hvac_mode")
 			if mode in attrs.get("hvac_modes", []):
 				current.state = mode
+		"fan_mode":
+			if service_data.get("fan_mode") in attrs.get("fan_modes", []):
+				attrs["fan_mode"] = service_data["fan_mode"]
 	var actions = {"off": "off", "heat": "heating", "cool": "cooling", "dry": "drying", "fan_only": "fan"}
 	attrs["hvac_action"] = actions.get(current.state, "idle")
 
@@ -304,6 +333,9 @@ var _cover_moves := {}
 ## current_position switch after a second.
 func _simulate_cover(entity: String, current: Dictionary, state, service_data: Dictionary):
 	var attrs: Dictionary = current.attributes
+	if state == "tilt_position":
+		attrs["current_tilt_position"] = clampi(int(service_data.get("tilt_position", 0)), 0, 100)
+		return
 	var move_id = _cover_moves.get(entity, 0) + 1
 	_cover_moves[entity] = move_id
 
@@ -365,6 +397,9 @@ func _simulate_fan(current: Dictionary, state, service_data: Dictionary):
 				current.state = "on"
 		"oscillate":
 			attrs["oscillating"] = service_data.get("oscillating", false)
+		"direction":
+			if service_data.get("direction") in ["forward", "reverse"]:
+				attrs["direction"] = service_data["direction"]
 
 func _simulate_vacuum(entity: String, current: Dictionary, state, service_data: Dictionary):
 	var attrs: Dictionary = current.attributes

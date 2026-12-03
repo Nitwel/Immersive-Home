@@ -8,6 +8,8 @@ const Sensor = preload ("res://content/entities/sensor/sensor.tscn")
 const MediaPlayer = preload ("res://content/entities/media_player/media_player.tscn")
 const Camera = preload ("res://content/entities/camera/camera.tscn")
 const ButtonEntity = preload ("res://content/entities/button/button.tscn")
+const RoutineEntity = preload ("res://content/entities/routine/routine.tscn")
+const CounterEntity = preload ("res://content/entities/counter/counter.tscn")
 const NumberEntity = preload ("res://content/entities/number/number.tscn")
 const LineGraphEntity = preload ("res://content/entities/line_chart/line_chart.tscn")
 const TimerEntity = preload ("res://content/entities/timer/timer.tscn")
@@ -46,14 +48,14 @@ const SCENES = {
 	"automation": Switch,
 	"light": Light,
 	"sensor": Sensor,
-	"counter": Sensor,
+	"counter": CounterEntity,
 	"binary_sensor": BinarySensorEntity,
 	"media_player": MediaPlayer,
 	"camera": Camera,
 	"button": ButtonEntity,
 	"input_button": ButtonEntity,
-	"scene": ButtonEntity,
-	"script": ButtonEntity,
+	"scene": RoutineEntity,
+	"script": RoutineEntity,
 	"number": NumberEntity,
 	"input_number": NumberEntity,
 	"timer": TimerEntity,

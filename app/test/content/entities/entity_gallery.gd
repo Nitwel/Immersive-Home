@@ -100,7 +100,7 @@ func _initial_states() -> Dictionary:
 			"friendly_name": "Light settings", "brightness": 255, "rgb_color": [120, 180, 255],
 			"supported_color_modes": ["rgb"], "effect_list": ["None", "Rainbow"], "effect": "None"}},
 
-		"switch.on": {"state": "on", "attributes": {"friendly_name": "Switch on"}},
+		"switch.on": {"state": "on", "attributes": {"friendly_name": "Coffee machine", "current_power_w": 1240}},
 		"switch.off": {"state": "off", "attributes": {"friendly_name": "Switch off"}},
 		"switch.unavailable": {"state": "unavailable", "attributes": {"friendly_name": "Switch unavailable"}},
 
@@ -129,9 +129,9 @@ func _initial_states() -> Dictionary:
 
 		"media_player.playing": {"state": "playing", "attributes": {
 			"friendly_name": "Living room speaker", "media_title": "Northern Lights", "media_artist": "The Placeholders",
-			"volume_level": 0.35, "_tracks": [["Northern Lights", "The Placeholders"], ["Second Song", "Test Artist"], ["Third One", "Mock Band"]]}},
+			"volume_level": 0.35, "media_position": 102, "media_duration": 245, "_tracks": [["Northern Lights", "The Placeholders"], ["Second Song", "Test Artist"], ["Third One", "Mock Band"]]}},
 		"media_player.paused": {"state": "paused", "attributes": {
-			"friendly_name": "Kitchen speaker", "media_title": "Paused track", "media_artist": "Someone", "volume_level": 0.6}},
+			"friendly_name": "Kitchen speaker", "media_title": "Paused track", "media_artist": "Someone", "volume_level": 0.6, "media_position": 3725, "media_duration": 5400}},
 		"media_player.off": {"state": "off", "attributes": {"friendly_name": "TV"}},
 		"media_player.settings": {"state": "paused", "attributes": {"friendly_name": "Settings player", "volume_level": 0.5}},
 
@@ -160,11 +160,13 @@ func _initial_states() -> Dictionary:
 
 		# Domains reusing an existing widget
 		"input_boolean.guest_mode": {"state": "on", "attributes": {"friendly_name": "Guest mode"}},
-		"automation.night_lights": {"state": "off", "attributes": {"friendly_name": "Night lights automation"}},
+		"automation.night_lights": {"state": "on", "attributes": {"friendly_name": "Night lights",
+			"last_triggered": Time.get_datetime_string_from_unix_time(int(Time.get_unix_time_from_system()) - 600) + "+00:00"}},
 		"input_number.volume": {"state": "30", "attributes": {"friendly_name": "Volume", "min": 0, "max": 50, "step": 5}},
 		"input_button.doorbell": {"state": "unknown", "attributes": {"friendly_name": "Ring doorbell"}},
-		"scene.movie": {"state": "unknown", "attributes": {"friendly_name": "Movie time"}},
-		"script.good_night": {"state": "off", "attributes": {"friendly_name": "Good night"}},
+		"scene.movie": {"state": "unknown", "attributes": {"friendly_name": "Movie night",
+			"entity_id": ["light.a", "light.b", "light.c", "light.d", "media_player.tv", "cover.blinds"]}},
+		"script.good_night": {"state": "on", "attributes": {"friendly_name": "Good night"}},
 		"counter.coffees": {"state": "3", "attributes": {"friendly_name": "Coffees today", "step": 1}},
 
 		"select.fan_mode": {"state": "medium", "attributes": {"friendly_name": "Fan mode", "options": ["low", "medium", "high", "auto"]}},
@@ -204,17 +206,17 @@ func _initial_states() -> Dictionary:
 		"device_tracker.hiker": {"state": "not_home", "attributes": {"friendly_name": "Hiking watch", "source_type": "gps", "latitude": 47.4211, "longitude": 10.9853, "gps_accuracy": 30}},
 		# supported_features: open 1, close 2, set_position 4, stop 8
 		"cover.living_room_blinds": {"state": "open", "attributes": {
-			"friendly_name": "Living room blinds", "device_class": "blind", "current_position": 60, "supported_features": 15}},
+			"friendly_name": "Living room blinds", "device_class": "blind", "current_position": 40, "current_tilt_position": 30, "supported_features": 143}},
 		"cover.curtains": {"state": "closed", "attributes": {
 			"friendly_name": "Bedroom curtains", "device_class": "curtain", "current_position": 0, "supported_features": 15}},
 		"cover.garage": {"state": "closed", "attributes": {
 			"friendly_name": "Garage door", "device_class": "garage", "supported_features": 11}},
 		"cover.unavailable": {"state": "unavailable", "attributes": {"friendly_name": "Shutter", "device_class": "shutter"}},
 
-		# supported_features: set_speed 1, oscillate 2, preset_mode 8, turn_off 16, turn_on 32
+		# supported_features: set_speed 1, oscillate 2, direction 4, preset_mode 8, turn_off 16, turn_on 32
 		"fan.ceiling": {"state": "on", "attributes": {
 			"friendly_name": "Ceiling fan", "percentage": 66, "percentage_step": 33.333333, "oscillating": false,
-			"preset_modes": ["auto", "sleep", "nature"], "preset_mode": null, "supported_features": 59}},
+			"preset_modes": ["breeze", "sleep", "smart"], "preset_mode": "breeze", "direction": "forward", "supported_features": 63}},
 		"fan.desk": {"state": "off", "attributes": {
 			"friendly_name": "Desk fan", "percentage": 0, "percentage_step": 1, "supported_features": 49}},
 		"fan.simple": {"state": "on", "attributes": {"friendly_name": "Bathroom fan", "supported_features": 48}},
@@ -374,9 +376,9 @@ func _build_gallery():
 		["Mountains (height map)", "device_tracker.hiker", false, null, {"map_3d": true}],
 		["Settings open", "device_tracker.work_phone", true, null, {"map_3d": true}]])
 	_map_overview_cell()
-	_entity_cell("Cover", [["Blinds at 60 %", "cover.living_room_blinds"], ["Curtains closed", "cover.curtains"],
+	_entity_cell("Cover", [["Blinds 60 % closed, tilt", "cover.living_room_blinds"], ["Curtains closed", "cover.curtains"],
 		["Garage (no position)", "cover.garage"], ["Unavailable", "cover.unavailable"]])
-	_entity_cell("Fan", [["Speed + presets + oscillate", "fan.ceiling"], ["Speed only (off)", "fan.desk"], ["On/off only", "fan.simple"]])
+	_entity_cell("Fan", [["Speed, presets, oscillate, direction", "fan.ceiling"], ["Speed only (off)", "fan.desk"], ["On/off only", "fan.simple"]])
 	_entity_cell("Vacuum", [["Docked, all features", "vacuum.robot"], ["Cleaning", "vacuum.cleaning"], ["Error", "vacuum.error"]])
 	_entity_cell("Alarm panel", [["Disarmed (code)", "alarm_control_panel.house"], ["Armed away", "alarm_control_panel.garage"],
 		["Triggered (code)", "alarm_control_panel.triggered"]])

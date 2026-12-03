@@ -1,7 +1,8 @@
 extends Entity
 ## lock: a thumb-turn, like on the inside of a door. Turn its bar a quarter clockwise
-## to lock, back to unlock; the lock moves when the hand lets go. From afar a click
-## toggles it.
+## and let go to lock. Unlocking is harder on purpose: turn it all the way back and hold
+## it there a moment. From afar only locking is a shortcut; a click on a locked door
+## says to walk up to it.
 
 const Entity = preload ("../entity.gd")
 const UI = preload ("../entity_ui.gd")
@@ -13,6 +14,10 @@ const TOP = HEIGHT / 2
 
 const LOCKED_COLOR = Color(0.45, 0.85, 0.55)
 const UNLOCKED_COLOR = Color(1.0, 0.72, 0.3)
+## How long the bar has to be held upright before the door unlocks.
+const UNLOCK_HOLD_MS = 1000
+## How long a hint replaces the state.
+const HINT_MS = 2500
 
 const STATES = {
 	"locked": ["lock", "Locked"],
@@ -31,6 +36,10 @@ var knob: Knob3D
 var unlocked_mark: Label3D
 var locked_mark: Label3D
 var state := "unknown"
+## When the bar reached upright on a locked door, while still held; -1 when it isn't.
+var _hold_since := -1
+var _unlock_sent := false
+var _hint_until := 0
 
 func _ready():
 	super()
@@ -56,7 +65,7 @@ func _ready():
 	knob.on_released.connect(_on_turned)
 	knob.on_pressed.connect(func(from_afar):
 		if from_afar:
-			_toggle()
+			_click_from_afar()
 	)
 
 	# Where each end of the turn is: open above the bar, locked beside it
@@ -78,8 +87,6 @@ func set_state(state_info):
 
 	UI.fit_label(name_label, UI.entity_name(entity_id, attributes), WIDTH - 0.02)
 
-	var look = STATES.get(state, ["question_mark", state.capitalize()])
-	state_label.text = look[1]
 	icon.value = "lock" if state == "locked" else "lock_open"
 
 	var locked = state == "locked" or state == "locking"
@@ -89,6 +96,12 @@ func set_state(state_info):
 	if not knob.is_turning():
 		knob.value = 1 if locked else 0
 
+	_show_state()
+
+## The state, or a hint while one is up, and which end of the turn is lit.
+func _show_state():
+	if Time.get_ticks_msec() >= _hint_until:
+		state_label.text = STATES.get(state, ["question_mark", state.capitalize()])[1]
 	var known = state in ["locked", "unlocked", "open"]
 	locked_mark.modulate = LOCKED_COLOR if state == "locked" else Color(1, 1, 1, 0.4)
 	unlocked_mark.modulate = UNLOCKED_COLOR if known and state != "locked" else Color(1, 1, 1, 0.4)
@@ -97,19 +110,65 @@ func set_state(state_info):
 func _is_busy() -> bool:
 	return state.ends_with("ing")||UI.is_unavailable(state)
 
-## The hand let go: lock or unlock if it was turned to the other end.
+## Holding the bar upright on a locked door counts down to unlocking it.
+func _process(_delta):
+	if state != "locked" or _unlock_sent or not knob.is_turning() or knob.value > 0:
+		if _hold_since >= 0:
+			_hold_since = -1
+			_show_hold(0.0)
+		return
+	var now = Time.get_ticks_msec()
+	if _hold_since < 0:
+		_hold_since = now
+	var progress = clampf(float(now - _hold_since) / UNLOCK_HOLD_MS, 0.0, 1.0)
+	_show_hold(progress)
+	if progress >= 1.0:
+		_unlock_sent = true
+		_hold_since = -1
+		HomeApi.set_state(entity_id, "unlock")
+
+## The open mark fills in while the bar is held upright.
+func _show_hold(progress: float):
+	if progress <= 0.0:
+		_hint_until = 0
+		_show_state()
+		return
+	unlocked_mark.modulate = Color(1, 1, 1, 0.4).lerp(UNLOCKED_COLOR, progress)
+	state_label.text = "Hold to unlock…"
+	_hint_until = Time.get_ticks_msec() + 100
+
+## The hand let go: a quarter turn locks; released before the hold, it springs back.
 func _on_turned(value: float):
+	var sent = _unlock_sent
+	_unlock_sent = false
+	if _hold_since >= 0:
+		_hold_since = -1
+		_show_hold(0.0)
+	if _is_busy() or sent:
+		return
+	if value >= 0.5 and state != "locked":
+		HomeApi.set_state(entity_id, "lock")
+	elif value < 0.5 and state == "locked":
+		knob.value = 1
+
+func _click_from_afar():
 	if _is_busy():
 		return
-	var lock = value >= 0.5
-	if lock == (state == "locked"):
+	if state == "locked":
+		_hint("Unlock up close")
 		return
-	HomeApi.set_state(entity_id, "lock" if lock else "unlock")
+	HomeApi.set_state(entity_id, "lock")
 
-func _toggle():
-	if _is_busy():
-		return
-	HomeApi.set_state(entity_id, "unlock" if state == "locked" else "lock")
+## Shows [param text] in place of the state for a moment.
+func _hint(text: String):
+	state_label.text = text
+	_hint_until = Time.get_ticks_msec() + HINT_MS
+	get_tree().create_timer(HINT_MS / 1000.0).timeout.connect(func():
+		if is_instance_valid(self):
+			_show_state()
+	)
 
+## Locking is the only shortcut: a door is never unlocked from across the room.
 func quick_action():
-	_toggle()
+	if not _is_busy() and state != "locked":
+		HomeApi.set_state(entity_id, "lock")

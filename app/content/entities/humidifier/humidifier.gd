@@ -1,8 +1,6 @@
 extends "../climate/climate.gd"
-## humidifier: target humidity with +/- buttons, current humidity, power button and
-## mode (e.g. eco, sleep). Dehumidifiers use the same widget.
-
-const ACTIONS = {"humidifying": "Humidifying", "drying": "Drying", "idle": "Idle", "off": "Off"}
+## humidifier: the target humidity on the knob, the humidity now, a power button and
+## the modes (e.g. eco, sleep). Dehumidifiers use the same widget.
 
 var power_button: Button3D
 var is_on := false
@@ -11,12 +9,11 @@ func _build():
 	icon.value = "humidity_percentage"
 	header_icon.text = icon.value
 	unit = "%"
-	target_font_size = 48
 	min_temp = 0.0
 	max_temp = 100.0
 	step = 1.0
 	name_width = WIDTH - 0.084
-	power_button = UI.icon_button(self, "power_settings_new", Vector3(WIDTH / 2 - 0.022, HEIGHT / 2 - 0.022, 0), 0.03)
+	power_button = UI.icon_button(self, "power_settings_new", Vector3.ZERO, 0.03)
 	power_button.on_button_up.connect(quick_action)
 
 func _read_limits(attributes: Dictionary):
@@ -29,12 +26,9 @@ func _read_target(attributes: Dictionary):
 func _details(state: String, attributes: Dictionary) -> Array:
 	var details = []
 	if attributes.get("current_humidity") != null:
-		details.append("Now %s %%" % _format(float(attributes["current_humidity"])))
-	var action = attributes.get("action")
-	if action != null:
-		details.append(ACTIONS.get(str(action), str(action).capitalize()))
-	elif state == "off":
-		details.append("Off")
+		details.append("now %s %%" % _format(float(attributes["current_humidity"])))
+	if state == "off":
+		details.append("off")
 	return details
 
 func _modes(attributes: Dictionary) -> Dictionary:
@@ -45,11 +39,18 @@ func _current_mode(_state: String, attributes: Dictionary) -> String:
 
 func _state_changed(state: String, _attributes: Dictionary):
 	is_on = state == "on"
-	power_button.active = is_on
 	power_button.disabled = not available
+	UI.style_key(power_button, Color(0.42, 0.71, 1.0) if is_on else Color(0, 0, 0, 0))
 	UI.dim_button(power_button, not available)
-	# The setpoint still shows while off, but faded.
-	target_label.modulate = Color(1, 1, 1, 1.0 if is_on else 0.5)
+
+func _place_header(top: float):
+	power_button.position = Vector3(WIDTH / 2 - 0.024, top - 0.02, 0)
+
+## Blue while it humidifies, grey while it's off.
+func _accent(state: String, _attributes: Dictionary) -> Color:
+	if state == "off" or not available:
+		return Color(0.6, 0.6, 0.6)
+	return Color(0.42, 0.71, 1.0)
 
 func _send_target():
 	if target != null:

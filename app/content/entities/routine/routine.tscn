@@ -1,0 +1,18 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://content/entities/routine/routine.gd" id="1_script"]
+[ext_resource type="Script" path="res://content/functions/movable.gd" id="2_movable"]
+[ext_resource type="AudioStream" path="res://assets/sound/click.wav" id="3_click"]
+
+[node name="Routine" type="StaticBody3D" groups=["entity"]]
+collision_mask = 0
+script = ExtResource("1_script")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+
+[node name="Movable" type="Node" parent="."]
+script = ExtResource("2_movable")
+
+[node name="ClickSound" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("3_click")
+volume_db = -12.0
