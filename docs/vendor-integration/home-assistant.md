@@ -94,7 +94,7 @@ actions:
 
 **Assigning areas to devices.** On the **Rooms** tab of the Immersive Home page, or in the integration's options (**Settings → Devices & services → Immersive Home → Configure**), you can turn on **Assign areas to placed devices**. Devices you place in a room in the app then get that room's area, if they have no area yet. Devices that already have one keep it.
 
-Rooms are known by their name. Renaming a room in the app makes a new device for it, with new sensors. The device of a room that's gone shows as unavailable; delete it from its device page.
+Rooms are known by their name. Rename a room on the **Rooms** tab of the [Immersive Home page](#editing-rooms) to keep its device, sensors and area. Renaming it in the app makes a new device, with new sensors. The device of a room that's gone shows as unavailable; delete it from its device page.
 
 ## Zones
 
@@ -159,12 +159,24 @@ Phones and watches are only located to 1–2 m with Bluetooth. A device is count
 
 ## The Immersive Home Page
 
-The integration adds an **Immersive Home** page to Home Assistant's sidebar, for administrators only. It shows your floor plan from above, with a tab for each task. The turn button at the top turns the plan, so it matches how you picture your home.
+The integration adds an **Immersive Home** page to Home Assistant's sidebar, for administrators only. It shows your floor plan from above, with a tab for each task. The turn button at the top turns the plan, so it matches how you picture your home. Zoom in with the mouse wheel, a pinch or the buttons in the plan's corner, and drag the floor to move around; the button below them shows the whole plan again.
 
 - **Zones:** draw and change [zones](#drawing-zones).
-- **Rooms:** every room with who is in it and its area. Pick another area from the room's list, or **New area…** to make one. Click a room on the plan or in the list to find it. The button next to a room opens its device with its sensors. Below the rooms is the **Assign areas to placed devices** option, see [Rooms and Areas](#rooms-and-areas).
+- **Rooms:** every room with who is in it and its area. Select a room on the plan or in the list to [edit it](#editing-rooms). Below the rooms is the **Assign areas to placed devices** option, see [Rooms and Areas](#rooms-and-areas).
 - **Heatmap:** where people spent their time, see below.
 - **Setup check:** what the tracking of phones and watches works with, live: the checklist, what each scanner and mmWave sensor reads, and the scanners, distances and guesses drawn on the plan. See [Checking the Setup](/getting-started/locating-devices#checking-the-setup).
+
+### Editing Rooms
+
+Select a room on the **Rooms** tab to change it. Its details open in the list:
+
+- **Name:** type a new name and press Enter. The room keeps its device, sensors and area in Home Assistant, and its doors and placed devices move along. Names can't contain `. : @ / " %`.
+- **Area:** the Home Assistant area of the room, or **New area…** to make one.
+- **Height:** the height of its walls.
+- **Walls:** on the plan, drag a corner to move it, drag the dot in the middle of a wall to add a corner, right-click a corner to remove it. A corner snaps to the corners and walls of the other rooms, so walls stay shared. Doors on a moved wall stay on it.
+- **Doors:** click **Add door**, then click on a wall shared with another room. Select a door in the list or on the plan, then drag its ends to make it wider or narrower, or the door itself to move it along the wall. Delete a door with its button or the Delete key.
+
+Changes are saved right away and reach the headsets at once. If a headset changes the home at the same time, the page says so; try again. New rooms are made in the app.
 
 ### Heatmap
 

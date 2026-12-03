@@ -7,7 +7,8 @@ localization.areas.match_area), and is moved to another one like any device. The
 tracked devices' and the headsets' room sensors tell the area of their room too.
 
 Rooms are known by their name: renaming a room in the app makes a new device. The
-device of a room that is gone can be deleted from its page.
+device of a room that is gone can be deleted from its page. Renamed on the
+integration's page in Home Assistant, the room keeps its device (async_migrate_room).
 
 With the hub entry's "assign areas" option, devices placed in a room that have no
 area yet get the room's area.
@@ -23,6 +24,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
@@ -60,6 +62,29 @@ def room_of_device(device: dr.DeviceEntry) -> str | None:
         if domain == DOMAIN and identifier.startswith(ROOM_PREFIX):
             return identifier[len(ROOM_PREFIX):]
     return None
+
+
+@callback
+def async_migrate_room(hass: HomeAssistant, old: str, new: str) -> None:
+    """Moves the device and entities of room `old` to `new`, for a rename made in Home
+    Assistant: they keep their area, entity ids and history. Done while the hub entry
+    is unloaded, its entities would otherwise be made again for the new name."""
+    device_registry = dr.async_get(hass)
+    device = device_registry.async_get_device(identifiers={room_identifier(old)})
+    if device is None or device_registry.async_get_device(identifiers={room_identifier(new)}) is not None:
+        return
+
+    device_registry.async_update_device(device.id, new_identifiers={room_identifier(new)}, name=new)
+    entity_registry = er.async_get(hass)
+    prefix = f"{ROOM_PREFIX}{old}_"
+    for entry in er.async_entries_for_device(entity_registry, device.id, include_disabled_entities=True):
+        if entry.unique_id.startswith(prefix):
+            try:
+                entity_registry.async_update_entity(
+                    entry.entity_id, new_unique_id=f"{ROOM_PREFIX}{new}_{entry.unique_id[len(prefix):]}"
+                )
+            except ValueError as err:
+                _LOGGER.warning("Could not move %s to the room %s: %s", entry.entity_id, new, err)
 
 
 class Rooms:

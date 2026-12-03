@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from typing import Any
 
 import voluptuous as vol
 
 from homeassistant.components import websocket_api
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
@@ -28,7 +29,8 @@ from .const import (
 from .floor_plan import FloorPlan
 from .heatmap import Heatmap
 from .hub import REGISTRATION_FIELDS, Hub
-from .rooms import Rooms, room_identifier
+from .localization.plan_edits import PlanEditError, delete_door, edit_room, save_door
+from .rooms import Rooms, async_migrate_room, room_identifier
 from .tracking import Tracking
 from .zones import InvalidZone, Zones
 
@@ -64,6 +66,9 @@ FLOOR_PLAN_SCHEMA = vol.Schema(
     extra=vol.ALLOW_EXTRA,
 )
 
+# Who changed the floor plan, for the changes made on the page in Home Assistant.
+HOME_ASSISTANT_SOURCE = "home_assistant"
+
 # Sent when no headset synced a floor plan yet.
 NO_FLOOR_PLAN = {"floor_plan": None, "device_id": None, "updated_at": None, "revision": 0}
 
@@ -88,6 +93,9 @@ def async_setup_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, handle_get_heatmap)
     websocket_api.async_register_command(hass, handle_set_heatmap_recording)
     websocket_api.async_register_command(hass, handle_clear_heatmap)
+    websocket_api.async_register_command(hass, handle_edit_room)
+    websocket_api.async_register_command(hass, handle_save_door)
+    websocket_api.async_register_command(hass, handle_delete_door)
 
 
 @websocket_api.websocket_command(
@@ -543,6 +551,130 @@ def handle_clear_heatmap(
     heatmap: Heatmap = hass.data[DOMAIN]["heatmap"]
     heatmap.async_clear()
     connection.send_result(msg["id"])
+
+
+async def _async_edit_floor_plan(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    edit: Callable[[dict], tuple[dict, Any]],
+    rename: tuple[str, str] | None = None,
+) -> None:
+    """Changes the floor plan with `edit` (the floor plan → (new floor plan, result)),
+    on top of the revision the page knows (base_revision), as the headsets do: a
+    floor plan changed meanwhile is refused with "conflict". Sends {revision, result}.
+
+    For `rename` (old, new) the room's device and entities move to the new name, with
+    the hub entry unloaded meanwhile so they aren't made again for it.
+    """
+    floor_plan: FloorPlan = hass.data[DOMAIN]["floor_plan"]
+    data = floor_plan.data
+    plan = data.get("floor_plan") if data else None
+    if not isinstance(plan, dict):
+        connection.send_error(msg["id"], "not_found", "There is no floor plan yet")
+        return
+    if msg["base_revision"] != floor_plan.revision:
+        connection.send_error(msg["id"], "conflict", "The floor plan changed meanwhile, try again")
+        return
+    try:
+        new_plan, result = edit(plan)
+    except PlanEditError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+
+    entry = _hub_entry(hass) if rename and rename[0] != rename[1] else None
+    reload = entry is not None and entry.state is ConfigEntryState.LOADED
+    if reload:
+        await hass.config_entries.async_unload(entry.entry_id)
+        # A headset may have changed it while unloading.
+        if msg["base_revision"] != floor_plan.revision:
+            await hass.config_entries.async_setup(entry.entry_id)
+            connection.send_error(msg["id"], "conflict", "The floor plan changed meanwhile, try again")
+            return
+    if rename and rename[0] != rename[1]:
+        async_migrate_room(hass, *rename)
+
+    revision = floor_plan.async_set(HOME_ASSISTANT_SOURCE, new_plan)
+    if reload:
+        await hass.config_entries.async_setup(entry.entry_id)
+    connection.send_result(msg["id"], {"revision": revision, "result": result})
+
+
+ROOM_POINT_SCHEMA = vol.All([_coordinate], vol.Length(min=2, max=2))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "immersive_home/floor_plan/edit_room",
+        vol.Required("base_revision"): vol.All(int, vol.Range(min=0)),
+        vol.Required("room"): str,
+        vol.Optional("name"): str,
+        vol.Optional("polygon"): vol.All([ROOM_POINT_SCHEMA], vol.Length(min=3, max=64)),
+        vol.Optional("height"): vol.Coerce(float),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def handle_edit_room(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Rename a room, reshape it or change its height. See localization/plan_edits.py."""
+
+    def edit(plan: dict) -> tuple[dict, Any]:
+        new = edit_room(plan, msg["room"], name=msg.get("name"), polygon=msg.get("polygon"), height=msg.get("height"))
+        name = next((r["name"] for r, old in zip(new["rooms"], plan["rooms"]) if old.get("name") == msg["room"]), msg["room"])
+        return new, {"room": name}
+
+    rename = None
+    if "name" in msg:
+        rename = (msg["room"], msg["name"].strip())
+    await _async_edit_floor_plan(hass, connection, msg, edit, rename)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "immersive_home/floor_plan/save_door",
+        vol.Required("base_revision"): vol.All(int, vol.Range(min=0)),
+        vol.Optional("door_id"): int,
+        vol.Required("points"): vol.All([ROOM_POINT_SCHEMA], vol.Length(min=2, max=2)),
+        vol.Optional("height"): vol.Coerce(float),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def handle_save_door(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Add a door (without door_id) or move one, between two points on the floor. Its
+    rooms are the two whose walls it is on. Result: {door_id}."""
+
+    def edit(plan: dict) -> tuple[dict, Any]:
+        new, door_id = save_door(plan, msg.get("door_id"), msg["points"], msg.get("height"))
+        return new, {"door_id": door_id}
+
+    await _async_edit_floor_plan(hass, connection, msg, edit)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "immersive_home/floor_plan/delete_door",
+        vol.Required("base_revision"): vol.All(int, vol.Range(min=0)),
+        vol.Required("door_id"): int,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def handle_delete_door(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Delete a door."""
+    await _async_edit_floor_plan(hass, connection, msg, lambda plan: (delete_door(plan, msg["door_id"]), None))
 
 
 @websocket_api.websocket_command(

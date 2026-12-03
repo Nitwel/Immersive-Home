@@ -3123,9 +3123,17 @@ class FloorPlan3DCardEditor extends FloorPlanCardEditorBase {
  * right-click a corner to remove it. Changes are saved when the mouse is released.
  * Escape stops drawing or deselects, Delete deletes the selected zone.
  *
+ * The plan pans by dragging its floor (or with the middle button) and zooms with the
+ * wheel, a pinch or the buttons in its corner; handles and text keep their size.
+ *
  * Its other tabs:
  * - Rooms: the area of each room and who is in it, and the integration's option to
- *   give placed devices the area of their room (immersive_home/rooms/*).
+ *   give placed devices the area of their room (immersive_home/rooms/*). A selected
+ *   room can be renamed, given another height, reshaped (its corners as for zones,
+ *   snapped to the other rooms' corners and walls) and given doors, dragged along its
+ *   walls. Each change goes to the integration on top of the floor plan's revision
+ *   (immersive_home/floor_plan/edit_room, save_door, delete_door; plan_edits.py) and
+ *   from there to the headsets.
  * - Heatmap: where people spent their time, recorded by the integration (heatmap.py).
  * - Setup check: the tracking's debug view (debugSvg, debugPanelHtml), subscribed to
  *   only while it is shown: gathering it costs.
@@ -3142,7 +3150,25 @@ const PANEL_TABS = [
 ];
 // Seconds between reloads of the heatmap while it is shown
 const HEAT_RELOAD = 60;
-const HEAT_STOPS = [[0, [49, 110, 206]], [0.35, [64, 176, 206]], [0.6, [240, 200, 60]], [0.8, [240, 120, 50]], [1, [214, 48, 49]]];
+// How far in the page zooms, times the whole plan
+const PANEL_MAX_ZOOM = 12;
+// A new door's width, meters; doors are at least MIN_DOOR_WIDTH (plan_edits.py)
+const NEW_DOOR_WIDTH = 0.9;
+const MIN_DOOR_WIDTH = 0.3;
+// Room names the app can't use for its Godot nodes (plan_edits.py)
+const INVALID_ROOM_CHARS = '.:@/"%';
+
+/** {point, t (0..1 along a-b), distance, length} of the point of segment a-b closest to p. */
+const projectOnSegment = (p, a, b) => {
+  const dx = b[0] - a[0];
+  const dz = b[1] - a[1];
+  const length2 = dx * dx + dz * dz;
+  const t = length2 ? clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / length2, 0, 1) : 0;
+  const point = [a[0] + t * dx, a[1] + t * dz];
+  return { point, t, distance: Math.hypot(p[0] - point[0], p[1] - point[1]), length: Math.sqrt(length2) };
+};
+
+const HEAT_STOPS =[[0, [49, 110, 206]], [0.35, [64, 176, 206]], [0.6, [240, 200, 60]], [0.8, [240, 120, 50]], [1, [214, 48, 49]]];
 const NEW_AREA = "__new_area__";
 
 /** "2 h 5 min", "12 min", "under a minute" */
@@ -3202,6 +3228,18 @@ class ImmersiveHomePanel extends HTMLElement {
     this._heatDays = 7;
     this._heatPerson = "";
     this._heatTimer = null;
+    // The part of the plan shown, in view coordinates {x, y, w, h}: null shows it all
+    // (_fit). Panned by dragging the floor, zoomed with the wheel, pinch or buttons.
+    this._view = null;
+    this._fit = null;
+    this._pointers = new Map();
+    this._pinch = null;
+    // Room editing: the floor plan's revision the edits are based on, and the one an
+    // edit made, until it arrives (the edited shape is shown meanwhile).
+    this._revision = 0;
+    this._pendingRevision = null;
+    this._selectedDoor = null;
+    this._addingDoor = false;
   }
 
   set hass(hass) {
@@ -3239,7 +3277,17 @@ class ImmersiveHomePanel extends HTMLElement {
     };
     subscribe("immersive_home/floor_plan/subscribe", (data) => {
       this._plan = data?.floor_plan || null;
+      this._revision = Number(data?.revision) || 0;
+      // The edit made here arrived: show it instead of the shape being edited.
+      if (this._pendingRevision !== null && this._revision >= this._pendingRevision) {
+        this._pendingRevision = null;
+        if (!this._drag) this._working = null;
+      }
+      const rooms = (this._plan?.rooms || []).map((room) => room.name);
+      if (this._selectedRoom && !rooms.includes(this._selectedRoom)) this._selectedRoom = null;
+      if (this._selectedDoor !== null && !(this._plan?.doors || []).some((door) => door.id === this._selectedDoor)) this._selectedDoor = null;
       this._renderMap();
+      if (this._tab === "rooms") this._renderSide();
     }, (err) => {
       this._planError = `Could not load the floor plan: ${err?.message || err?.code || err}`;
       this._renderMap();
@@ -3370,7 +3418,14 @@ class ImmersiveHomePanel extends HTMLElement {
         ${PANEL_TABS.map(([id, label, icon]) => `<button role="tab" data-tab="${id}"><ha-icon icon="${icon}"></ha-icon>${label}</button>`).join("")}
       </div>
       <div class="main">
-        <div class="map"><svg class="plan" aria-label="Floor plan"></svg><div class="message"></div></div>
+        <div class="map">
+          <svg class="plan" aria-label="Floor plan"></svg><div class="message"></div>
+          <div class="zoom">
+            <button class="zoom-in" title="Zoom in"><ha-icon icon="mdi:plus"></ha-icon></button>
+            <button class="zoom-out" title="Zoom out"><ha-icon icon="mdi:minus"></ha-icon></button>
+            <button class="zoom-fit" title="Show the whole plan"><ha-icon icon="mdi:fit-to-screen-outline"></ha-icon></button>
+          </div>
+        </div>
         <aside>
           <div class="zones-side"><div class="list"></div><div class="details"></div></div>
           <div class="tab-side"></div>
@@ -3387,14 +3442,36 @@ class ImmersiveHomePanel extends HTMLElement {
     this.shadowRoot.querySelector(".turn").addEventListener("click", () => {
       this._angle = (this._angle + 90) % 360;
       localStorage.setItem(PANEL_ANGLE_KEY, String(this._angle));
+      this._view = null;
       this._renderMap();
     });
 
     this._svg.addEventListener("pointerdown", (event) => this._pointerDown(event));
     this._svg.addEventListener("pointermove", (event) => this._pointerMove(event));
     this._svg.addEventListener("pointerup", (event) => this._pointerUp(event));
-    this._svg.addEventListener("pointercancel", () => this._cancelDrag());
+    this._svg.addEventListener("pointercancel", (event) => {
+      this._pointers.delete(event.pointerId);
+      this._pinch = null;
+      this._cancelDrag();
+    });
     this._svg.addEventListener("contextmenu", (event) => this._removeCorner(event));
+    this._svg.addEventListener("wheel", (event) => {
+      event.preventDefault();
+      const step = event.deltaMode === 1 ? 0.05 : 0.0015; // lines or pixels
+      this._zoomAt(event.clientX, event.clientY, Math.exp(-event.deltaY * step));
+    }, { passive: false });
+    const zoomCenter = (factor) => {
+      const rect = this._svg.getBoundingClientRect();
+      this._zoomAt(rect.left + rect.width / 2, rect.top + rect.height / 2, factor);
+    };
+    this.shadowRoot.querySelector(".zoom-in").addEventListener("click", () => zoomCenter(1.5));
+    this.shadowRoot.querySelector(".zoom-out").addEventListener("click", () => zoomCenter(1 / 1.5));
+    this.shadowRoot.querySelector(".zoom-fit").addEventListener("click", () => {
+      this._view = null;
+      this._renderMap();
+    });
+    // Handles keep their size on screen, they are drawn for it.
+    if (window.ResizeObserver) new ResizeObserver(() => this._renderMap()).observe(this._svg);
 
     this.shadowRoot.querySelector(".list").addEventListener("click", (event) => {
       const row = event.target.closest("[data-select]");
@@ -3407,6 +3484,13 @@ class ImmersiveHomePanel extends HTMLElement {
     const side = this.shadowRoot.querySelector(".tab-side");
     side.addEventListener("change", (event) => this._sideChanged(event));
     side.addEventListener("click", (event) => this._sideClicked(event));
+    side.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && event.target.tagName === "INPUT") event.target.blur();
+      if (event.key === "Escape" && event.target.tagName === "INPUT") {
+        event.target.value = event.target.defaultValue;
+        event.target.blur();
+      }
+    });
     this.setAttribute("tab", this._tab);
     for (const button of this.shadowRoot.querySelectorAll("[data-tab]")) {
       button.setAttribute("aria-selected", String(button.dataset.tab === this._tab));
@@ -3457,17 +3541,45 @@ class ImmersiveHomePanel extends HTMLElement {
     const minY = Math.min(...corners.map((p) => p[1])) - 0.5;
     const width = Math.max(...corners.map((p) => p[0])) + 0.5 - minX;
     const height = Math.max(...corners.map((p) => p[1])) + 0.5 - minY;
-    this._unit = Math.max(width, height) / 100; // about a hundredth of the plan, for handles and text
+    this._fit = { x: minX, y: minY, w: width, h: height };
+    const view = this._view || this._fit;
+    // Handles and text keep their size on screen whatever the zoom: u is about 7 px.
+    const rect = this._svg.getBoundingClientRect();
+    const scale = rect.width && rect.height ? Math.min(rect.width / view.w, rect.height / view.h) : 0;
+    this._unit = scale ? 7 / scale : Math.max(view.w, view.h) / 100;
     const u = this._unit;
     const f = (n) => Number(n).toFixed(3);
 
-    const doors = (this._plan.doors || []).flatMap((door) =>
+    const tab = this._tab;
+    const editingDoor = tab === "rooms" && this._working?.door !== undefined ? this._working.door : null;
+    const doors = (this._plan.doors || []).filter((door) => door.id !== editingDoor).flatMap((door) =>
       [door.room1, door.room2]
         .filter((side) => Array.isArray(side) && side.length === 2)
         .map(([a, b]) => `<line class="door" x1="${f(a[0])}" y1="${f(a[2])}" x2="${f(b[0])}" y2="${f(b[2])}"></line>`),
     );
 
-    const tab = this._tab;
+    // Rooms tab: the selected room's corners and doors to edit
+    let roomHandles = "";
+    const editedRoom = tab === "rooms" && this._selectedRoom ? this._roomPolygon(this._selectedRoom) : null;
+    if (editedRoom) {
+      const points = editedRoom;
+      const doorEdits = (this._plan.doors || []).filter((door) => (door.rooms || []).includes(this._selectedRoom)).map((door) => {
+        const [a, b] = this._doorPoints(door);
+        const line = (cls) => `<line class="${cls}" x1="${f(a[0])}" y1="${f(a[1])}" x2="${f(b[0])}" y2="${f(b[1])}"></line>`;
+        return `<g class="door-edit${door.id === this._selectedDoor ? " selected" : ""}" data-door="${door.id}">
+          ${line("door-line")}${line("door-hit")}
+          <circle class="door-end" data-door-end="${door.id}:0" cx="${f(a[0])}" cy="${f(a[1])}" r="${f(u * 1.1)}"></circle>
+          <circle class="door-end" data-door-end="${door.id}:1" cx="${f(b[0])}" cy="${f(b[1])}" r="${f(u * 1.1)}"></circle></g>`;
+      }).join("");
+      const handles = this._addingDoor ? "" : points.map((p, i) => {
+        const next = points[(i + 1) % points.length];
+        return `<circle class="mid room-handle" data-room-mid="${i}" cx="${f((p[0] + next[0]) / 2)}" cy="${f((p[1] + next[1]) / 2)}" r="${f(u * 0.9)}"><title>Drag to add a corner</title></circle>`;
+      }).join("") + points.map((p, i) =>
+        `<circle class="corner room-handle" data-room-corner="${i}" cx="${f(p[0])}" cy="${f(p[1])}" r="${f(u * 1.3)}"><title>Drag to move, right-click to remove</title></circle>`,
+      ).join("");
+      roomHandles = `<polygon class="outline selected" points="${svgPoints(points)}"></polygon>${doorEdits}${handles}`;
+    }
+
     const tracked = tab === "heatmap" ? [] : Object.entries(this._tracked || {}).flatMap(([id, target]) => {
       if (!Array.isArray(target?.position)) return [];
       const [x, z] = target.position.map(Number);
@@ -3496,8 +3608,9 @@ class ImmersiveHomePanel extends HTMLElement {
       draft = `<rect class="draft" x="${f(Math.min(x0, x1))}" y="${f(Math.min(y0, y1))}" width="${f(Math.abs(x1 - x0))}" height="${f(Math.abs(y1 - y0))}"></rect>`;
     }
 
-    this._svg.setAttribute("viewBox", `${f(minX)} ${f(minY)} ${f(width)} ${f(height)}`);
-    this._svg.classList.toggle("drawing", this._drawing);
+    this._applyViewBox();
+    this._svg.classList.toggle("drawing", this._drawing || (tab === "rooms" && this._addingDoor));
+    const shape = (room) => (tab === "rooms" && this._working?.room === room.name ? this._working.polygon : room.polygon);
     // Rooms tab: occupied rooms filled, each name with its area below
     const roomInfo = new Map((this._rooms?.rooms || []).map((room) => [room.name, room]));
     const areaNames = new Map((this._rooms?.areas || []).map((area) => [area.area_id, area.name]));
@@ -3521,22 +3634,76 @@ class ImmersiveHomePanel extends HTMLElement {
 
     this._svg.innerHTML = `
       <g transform="rotate(${angle})">
-        ${rooms.map((room) => `<polygon class="${roomClass(room)}" data-room="${escapeHtml(room.name)}" points="${svgPoints(room.polygon)}"></polygon>`).join("")}
+        ${rooms.map((room) => `<polygon class="${roomClass(room)}" data-room="${escapeHtml(room.name)}" points="${svgPoints(shape(room))}"></polygon>`).join("")}
         ${tab === "heatmap" ? this._heatSvg(rooms) : ""}
-        ${rooms.map((room) => `<polygon class="outline" points="${svgPoints(room.polygon)}"></polygon>`).join("")}
-        ${tab === "rooms" ? rooms.filter((room) => room.name === this._selectedRoom)
-          .map((room) => `<polygon class="outline selected" points="${svgPoints(room.polygon)}"></polygon>`).join("") : ""}
+        ${rooms.map((room) => `<polygon class="outline" points="${svgPoints(shape(room))}"></polygon>`).join("")}
         ${doors.join("")}
         ${debug}
         ${rooms.map((room) => {
-          const [cx, cz] = centroid(room.polygon);
+          const [cx, cz] = centroid(shape(room));
           return `<text class="room-name" transform="translate(${f(cx)} ${f(cz)}) rotate(${-angle})" style="font-size:${f(u * 2.6)}px">${roomName(room)}</text>`;
         }).join("")}
         ${zones}
         <g class="tracked">${tracked.join("")}</g>
+        ${roomHandles}
         ${handles}
       </g>
       ${draft}`;
+  }
+
+  // The part of the plan shown
+
+  _currentView() {
+    return this._view || this._fit;
+  }
+
+  _applyViewBox() {
+    const view = this._currentView();
+    if (view) this._svg.setAttribute("viewBox", [view.x, view.y, view.w, view.h].map((n) => n.toFixed(3)).join(" "));
+  }
+
+  /** Screen pixels per meter. */
+  _scale() {
+    return this._svg.getScreenCTM()?.a || 1;
+  }
+
+  /** Zooms in by `factor` (out below 1), keeping the point under the screen point where it is. */
+  _zoomAt(clientX, clientY, factor) {
+    const view = this._currentView();
+    if (!view || !this._fit) return;
+    const w = clamp(view.w / factor, this._fit.w / PANEL_MAX_ZOOM, this._fit.w * 1.5);
+    const k = view.w / w;
+    const [px, py] = this._viewPoint({ clientX, clientY });
+    this._view = { x: px - (px - view.x) / k, y: py - (py - view.y) / k, w, h: view.h / k };
+    this._renderMap();
+  }
+
+  /** Moves the plan by screen pixels. */
+  _panBy(dx, dy) {
+    const view = this._currentView();
+    if (!view) return;
+    const scale = this._scale();
+    this._view = { ...view, x: view.x - dx / scale, y: view.y - dy / scale };
+    this._applyViewBox();
+  }
+
+  // Rooms and doors as edited
+
+  /** The room's corners, as being edited if they are. */
+  _roomPolygon(name) {
+    if (this._working?.room === name) return this._working.polygon;
+    return (this._plan?.rooms || []).find((room) => room.name === name)?.polygon || null;
+  }
+
+  _door(id) {
+    return (this._plan?.doors || []).find((door) => door.id === id);
+  }
+
+  /** A door's two floor points [x, z] on the wall of the selected room (or its first room). */
+  _doorPoints(door) {
+    if (this._working?.door === door.id) return this._working.points;
+    const side = (door.rooms || [])[1] === this._selectedRoom ? door.room2 : door.room1;
+    return (side || []).map((p) => [Number(p[0]), Number(p[2])]);
   }
 
   /**
@@ -3571,8 +3738,9 @@ class ImmersiveHomePanel extends HTMLElement {
   _renderTabSide() {
     const side = this.shadowRoot?.querySelector(".tab-side");
     if (!side) return;
-    // A list being picked from isn't replaced under the mouse.
-    if (this.shadowRoot.activeElement?.tagName === "SELECT" && side.contains(this.shadowRoot.activeElement)) {
+    // A list being picked from or a field being typed in isn't replaced.
+    const active = this.shadowRoot.activeElement;
+    if (active && ["SELECT", "INPUT"].includes(active.tagName) && active.type !== "checkbox" && side.contains(active)) {
       if (this._tab === "rooms") this._updateRoomPeople(side);
       return;
     }
@@ -3603,38 +3771,76 @@ class ImmersiveHomePanel extends HTMLElement {
       `<option value="${NEW_AREA}">New area…</option>`,
     ].join("");
 
-    const rooms = data.rooms.length
-      ? data.rooms.map((room) => `
-        <div class="room-row${room.name === this._selectedRoom ? " selected" : ""}" data-room-row="${escapeHtml(room.name)}">
-          <div class="room-head">
+    const areaNames = new Map(data.areas.map((area) => [area.area_id, area.name]));
+    // The floor plan names the rooms: after a rename it arrives before the presence data
+    const presence = new Map(data.rooms.map((room) => [room.name, room]));
+    const list = this._plan?.rooms
+      ? this._plan.rooms.map((room) => presence.get(room.name) || { name: room.name, people: 0, names: [], area_id: null })
+      : data.rooms;
+    const rooms = list.length
+      ? list.map((room) => {
+        const selected = room.name === this._selectedRoom;
+        const area = areaNames.get(room.area_id);
+        return `
+        <div class="room-row${selected ? " selected" : ""}" data-room-row="${escapeHtml(room.name)}">
+          <div class="room-head" title="${selected ? "Close" : "Edit the room"}">
             <span class="state${room.occupied ? " occupied" : ""}"></span>
             <span class="name">${escapeHtml(room.name)}</span>
+            <span class="area-label${area ? "" : " none"}">${escapeHtml(area || "No area")}</span>
             <span class="count">${Number(room.people) || 0}</span>
-            ${room.device_id ? `<button class="icon device" data-device="${escapeHtml(room.device_id)}" title="Open the room's device and its sensors"><ha-icon icon="mdi:open-in-app"></ha-icon></button>` : ""}
           </div>
-          <div class="room-people">${this._roomPeopleHtml(room)}</div>
-          <label class="inline">Area <select data-area-room="${escapeHtml(room.name)}">${areaOptions(room.area_id)}</select></label>
-        </div>`).join("")
+          ${selected ? this._roomDetailsHtml(room, areaOptions(room.area_id)) : ""}
+        </div>`;
+      }).join("")
       : `<p class="hint">No rooms yet. Set up your rooms in Immersive Home while it is connected to Home Assistant.</p>`;
 
     return `
       <div class="heading">Rooms</div>
       ${rooms}
-      <p class="hint">Rooms come from the app: add, rename and reshape them there. Renaming a room makes a new device for it.</p>
+      ${this._selectedRoom ? "" : `<p class="hint">Select a room to rename it, choose its area, or change its walls and doors. New rooms are made in the app.</p>`}
       <div class="option">
         <label class="check"><input type="checkbox" class="assign-areas"${data.assign_areas ? " checked" : ""}> Assign areas to placed devices</label>
         <p class="hint">Devices you place in a room in the app get the room's area, if they have no area yet.</p>
       </div>`;
   }
 
-  /** Who is in each room, without replacing the area lists. */
+  /** The selected room's editor: name, area, height, doors. */
+  _roomDetailsHtml(room, areaOptions) {
+    const shape = (this._plan?.rooms || []).find((r) => r.name === room.name);
+    const doors = (this._plan?.doors || []).filter((door) => (door.rooms || []).includes(room.name));
+    const doorRows = doors.map((door) => {
+      const other = (door.rooms || []).find((name) => name !== room.name) || "?";
+      const [a, b] = this._doorPoints(door);
+      const width = a && b ? Math.hypot(b[0] - a[0], b[1] - a[1]) : 0;
+      return `<div class="door-row${door.id === this._selectedDoor ? " selected" : ""}" data-door-row="${door.id}">
+        <ha-icon icon="mdi:door"></ha-icon><span class="name">To ${escapeHtml(other)}</span>
+        <span class="count">${Math.round(width * 100)} cm</span>
+        <button class="icon" data-delete-door="${door.id}" title="Delete the door"><ha-icon icon="mdi:delete"></ha-icon></button></div>`;
+    }).join("");
+    return `
+      <div class="room-details">
+        <div class="room-people">${this._roomPeopleHtml(room)}</div>
+        <label>Name <input type="text" class="room-name-input" maxlength="64" value="${escapeHtml(room.name)}"></label>
+        <label>Area <select data-area-room="${escapeHtml(room.name)}">${areaOptions}</select></label>
+        <label>Height <span class="with-unit"><input type="number" class="room-height" min="1" max="10" step="0.05" value="${escapeHtml(shape?.height ?? "")}"> m</span></label>
+        <div class="subheading">Doors</div>
+        ${doorRows || `<p class="hint">No doors yet.</p>`}
+        <button class="small-button add-door${this._addingDoor ? " active" : ""}"><ha-icon icon="mdi:door-open"></ha-icon>${this._addingDoor ? "Click on a wall… (Esc to stop)" : "Add door"}</button>
+        <p class="hint">On the plan, drag a corner to move it, the dot in the middle of a wall to add a corner, and right-click a corner to remove it. Drag a door's ends to make it wider, or the door to move it along the wall.</p>
+        <p class="hint">Changes go to your headsets right away. A renamed room keeps its device, area and history.</p>
+        ${room.device_id ? `<button class="small-button" data-device="${escapeHtml(room.device_id)}"><ha-icon icon="mdi:open-in-app"></ha-icon>Open the room's device</button>` : ""}
+      </div>`;
+  }
+
+  /** Who is in each room, without replacing the lists and fields. */
   _updateRoomPeople(side) {
     for (const room of this._rooms?.rooms || []) {
       const row = [...side.querySelectorAll("[data-room-row]")].find((element) => element.dataset.roomRow === room.name);
       if (!row) continue;
       row.querySelector(".state").classList.toggle("occupied", Boolean(room.occupied));
       row.querySelector(".count").textContent = String(Number(room.people) || 0);
-      row.querySelector(".room-people").innerHTML = this._roomPeopleHtml(room);
+      const people = row.querySelector(".room-people");
+      if (people) people.innerHTML = this._roomPeopleHtml(room);
     }
   }
 
@@ -3701,6 +3907,27 @@ class ImmersiveHomePanel extends HTMLElement {
       await this._call(message, "change the area");
       this._renderMap();
       this._renderSide();
+    } else if (target.matches(".room-name-input")) {
+      const name = target.value.trim();
+      if (!name || name === this._selectedRoom) {
+        target.value = this._selectedRoom || "";
+        return;
+      }
+      const bad = [...new Set([...name].filter((char) => INVALID_ROOM_CHARS.includes(char)))];
+      if (bad.length) {
+        this._setStatus(`A room name can't contain ${bad.join(" ")}`);
+        target.value = this._selectedRoom || "";
+        return;
+      }
+      await this._editRoom({ name }, "rename the room");
+    } else if (target.matches(".room-height")) {
+      const height = Number(target.value);
+      if (!Number.isFinite(height) || height < 1 || height > 10) {
+        this._setStatus("A room is 1 to 10 m high.");
+        this._renderSide();
+        return;
+      }
+      await this._editRoom({ height }, "change the height");
     } else if (target.matches(".assign-areas")) {
       await this._call({ type: "immersive_home/options/set", assign_areas: target.checked }, "change the option");
     } else if (target.matches(".heat-days")) {
@@ -3723,9 +3950,29 @@ class ImmersiveHomePanel extends HTMLElement {
       navigate(`/config/devices/device/${device.dataset.device}`);
       return;
     }
-    const row = event.target.closest("[data-room-row]");
-    if (row && !event.target.closest("select, label")) {
-      this._selectRoom(row.dataset.roomRow === this._selectedRoom ? null : row.dataset.roomRow);
+    const deleteDoor = event.target.closest("[data-delete-door]");
+    if (deleteDoor) {
+      this._deleteDoor(Number(deleteDoor.dataset.deleteDoor));
+      return;
+    }
+    const doorRow = event.target.closest("[data-door-row]");
+    if (doorRow) {
+      const id = Number(doorRow.dataset.doorRow);
+      this._selectedDoor = this._selectedDoor === id ? null : id;
+      this._renderMap();
+      this._renderSide();
+      return;
+    }
+    if (event.target.closest(".add-door")) {
+      this._setAddingDoor(!this._addingDoor);
+      return;
+    }
+    const head = event.target.closest(".room-head");
+    if (head) {
+      const name = head.closest("[data-room-row]").dataset.roomRow;
+      this._selectedDoor = null;
+      this._addingDoor = false;
+      this._selectRoom(name === this._selectedRoom ? null : name);
       return;
     }
     if (event.target.closest(".heat-clear")) {
@@ -3736,6 +3983,11 @@ class ImmersiveHomePanel extends HTMLElement {
   }
 
   _selectRoom(name) {
+    if (name !== this._selectedRoom) {
+      this._selectedDoor = null;
+      this._addingDoor = false;
+      this._setStatus("");
+    }
     this._selectedRoom = name;
     this._renderMap();
     this._renderSide();
@@ -3816,74 +4068,189 @@ class ImmersiveHomePanel extends HTMLElement {
     this._renderSide();
   }
 
+  // Pointers: dragging a handle edits, dragging the floor pans (a click without
+  // moving selects), two fingers pinch to zoom, the middle button always pans.
+
   _pointerDown(event) {
-    if (event.button !== 0 || !this._plan) return;
-    if (this._tab === "rooms") {
-      const room = event.target.closest("[data-room]")?.dataset.room || null;
-      this._selectRoom(room === this._selectedRoom ? null : room);
+    if (!this._plan) return;
+    this._pointers.set(event.pointerId, [event.clientX, event.clientY]);
+    if (this._pointers.size === 2) {
+      // A second finger: pinch, instead of what the first one started
+      this._cancelDrag();
+      const [a, b] = [...this._pointers.values()];
+      this._pinch = { distance: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
       return;
     }
-    if (this._tab !== "zones") return;
-    const floor = this._floorPoint(event);
-
-    if (this._drawing) {
-      const start = this._viewPoint(event).map(snap);
-      this._drag = { kind: "draw", start, current: start };
-    } else {
-      const corner = event.target.closest("[data-corner]");
-      const mid = event.target.closest("[data-mid]");
-      const zoneElement = event.target.closest("[data-zone]");
-      const selected = this._selected && this._zone(this._selected);
-
-      if (selected && corner) {
-        this._drag = { kind: "corner", index: Number(corner.dataset.corner), moved: false };
-        this._working = { id: selected.id, polygon: selected.polygon.map((p) => [...p]) };
-      } else if (selected && mid) {
-        // A new corner in the middle of the side, dragged right away
-        const index = Number(mid.dataset.mid) + 1;
-        const polygon = selected.polygon.map((p) => [...p]);
-        polygon.splice(index, 0, floor.map(snap));
-        this._working = { id: selected.id, polygon };
-        this._drag = { kind: "corner", index, moved: true };
-      } else if (zoneElement) {
-        const zone = this._zone(zoneElement.dataset.zone);
-        this._select(zone.id);
-        this._working = { id: zone.id, polygon: zone.polygon.map((p) => [...p]) };
-        this._drag = { kind: "move", start: floor, original: zone.polygon, moved: false };
-      } else {
-        this._select(null);
-        return;
-      }
-    }
+    if (this._pointers.size > 2) return;
     this._svg.setPointerCapture(event.pointerId);
+
+    if (event.button === 1) {
+      event.preventDefault();
+      this._startPan(event, null);
+      return;
+    }
+    if (event.button !== 0) return;
     event.preventDefault();
+
+    if (this._tab === "zones") this._zonePointerDown(event);
+    else if (this._tab === "rooms") this._roomPointerDown(event);
+    else this._startPan(event, null);
     this._renderMap();
   }
 
+  /** Pans while dragging; `click` runs instead when the pointer didn't move. */
+  _startPan(event, click) {
+    this._drag = { kind: "pan", last: [event.clientX, event.clientY], start: [event.clientX, event.clientY], moved: false, click };
+    this._svg.classList.add("panning");
+  }
+
+  _zonePointerDown(event) {
+    const floor = this._floorPoint(event);
+    if (this._drawing) {
+      const start = this._viewPoint(event).map(snap);
+      this._drag = { kind: "draw", start, current: start };
+      return;
+    }
+    const corner = event.target.closest("[data-corner]");
+    const mid = event.target.closest("[data-mid]");
+    const zoneElement = event.target.closest("[data-zone]");
+    const selected = this._selected && this._zone(this._selected);
+
+    if (selected && corner) {
+      this._drag = { kind: "corner", index: Number(corner.dataset.corner), moved: false };
+      this._working = { id: selected.id, polygon: selected.polygon.map((p) => [...p]) };
+    } else if (selected && mid) {
+      // A new corner in the middle of the side, dragged right away
+      const index = Number(mid.dataset.mid) + 1;
+      const polygon = selected.polygon.map((p) => [...p]);
+      polygon.splice(index, 0, floor.map(snap));
+      this._working = { id: selected.id, polygon };
+      this._drag = { kind: "corner", index, moved: true };
+    } else if (zoneElement) {
+      const zone = this._zone(zoneElement.dataset.zone);
+      this._select(zone.id);
+      this._working = { id: zone.id, polygon: zone.polygon.map((p) => [...p]) };
+      this._drag = { kind: "move", start: floor, original: zone.polygon, moved: false };
+    } else {
+      this._startPan(event, () => this._select(null));
+    }
+  }
+
+  _roomPointerDown(event) {
+    const floor = this._floorPoint(event);
+    if (this._addingDoor) {
+      this._startPan(event, () => this._addDoorAt(floor));
+      return;
+    }
+    const polygon = this._selectedRoom ? this._roomPolygon(this._selectedRoom) : null;
+    const corner = event.target.closest("[data-room-corner]");
+    const mid = event.target.closest("[data-room-mid]");
+    const doorEnd = event.target.closest("[data-door-end]");
+    const doorElement = event.target.closest("[data-door]");
+
+    if (polygon && corner) {
+      this._working = { room: this._selectedRoom, polygon: polygon.map((p) => [...p]) };
+      this._drag = { kind: "room-corner", index: Number(corner.dataset.roomCorner), moved: false };
+    } else if (polygon && mid) {
+      const index = Number(mid.dataset.roomMid) + 1;
+      const points = polygon.map((p) => [...p]);
+      points.splice(index, 0, this._snapCorner(floor));
+      this._working = { room: this._selectedRoom, polygon: points };
+      this._drag = { kind: "room-corner", index, moved: true };
+    } else if (doorElement) {
+      const id = Number(doorElement.dataset.door);
+      const door = this._door(id);
+      if (!door) return;
+      const points = this._doorPoints(door).map((p) => [...p]);
+      this._selectedDoor = id;
+      this._working = { door: id, points };
+      this._drag = doorEnd
+        ? { kind: "door-end", id, end: Number(doorEnd.dataset.doorEnd.split(":")[1]), line: points.map((p) => [...p]), moved: false }
+        : { kind: "door-move", id, start: floor, original: points.map((p) => [...p]), moved: false };
+      this._renderSide();
+    } else {
+      const room = event.target.closest("[data-room]")?.dataset.room || null;
+      this._startPan(event, () => {
+        this._selectedDoor = null;
+        this._selectRoom(room);
+      });
+    }
+  }
+
   _pointerMove(event) {
+    if (this._pointers.has(event.pointerId)) this._pointers.set(event.pointerId, [event.clientX, event.clientY]);
+    if (this._pinch) {
+      if (this._pointers.size !== 2) return;
+      const [a, b] = [...this._pointers.values()];
+      const distance = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
+      const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      this._panBy(mid[0] - this._pinch.mid[0], mid[1] - this._pinch.mid[1]);
+      this._zoomAt(mid[0], mid[1], distance / this._pinch.distance);
+      this._pinch = { distance, mid };
+      return;
+    }
+
     const drag = this._drag;
     if (!drag) return;
 
+    if (drag.kind === "pan") {
+      const [x, y] = [event.clientX, event.clientY];
+      if (!drag.moved && Math.hypot(x - drag.start[0], y - drag.start[1]) < 4) return;
+      drag.moved = true;
+      this._panBy(x - drag.last[0], y - drag.last[1]);
+      drag.last = [x, y];
+      return;
+    }
+
+    const floor = this._floorPoint(event);
     if (drag.kind === "draw") {
       drag.current = this._viewPoint(event).map(snap);
     } else if (drag.kind === "corner") {
-      this._working.polygon[drag.index] = this._floorPoint(event).map(snap);
+      this._working.polygon[drag.index] = floor.map(snap);
       drag.moved = true;
     } else if (drag.kind === "move") {
-      const [x, z] = this._floorPoint(event);
-      const dx = snap(x - drag.start[0]);
-      const dz = snap(z - drag.start[1]);
+      const dx = snap(floor[0] - drag.start[0]);
+      const dz = snap(floor[1] - drag.start[1]);
       drag.moved = drag.moved || dx !== 0 || dz !== 0;
       this._working.polygon = drag.original.map(([px, pz]) => [px + dx, pz + dz]);
+    } else if (drag.kind === "room-corner") {
+      this._working.polygon[drag.index] = this._snapCorner(floor);
+      drag.moved = true;
+    } else if (drag.kind === "door-end") {
+      // Along the wall: on the line through the door
+      const [a, b] = drag.line;
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const dir = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+      const t = (floor[0] - a[0]) * dir[0] + (floor[1] - a[1]) * dir[1];
+      this._working.points[drag.end] = [a[0] + dir[0] * t, a[1] + dir[1] * t];
+      drag.moved = true;
+    } else if (drag.kind === "door-move") {
+      const [a, b] = drag.original;
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const dir = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+      const t = (floor[0] - drag.start[0]) * dir[0] + (floor[1] - drag.start[1]) * dir[1];
+      this._working.points = drag.original.map(([x, z]) => [x + dir[0] * t, z + dir[1] * t]);
+      drag.moved = drag.moved || Math.abs(t) > 0.01;
     }
     this._renderMap();
   }
 
   _pointerUp(event) {
+    this._pointers.delete(event.pointerId);
+    if (this._pinch) {
+      if (this._pointers.size < 2) this._pinch = null;
+      return;
+    }
     const drag = this._drag;
     if (!drag) return;
     this._drag = null;
+    this._svg.classList.remove("panning");
     if (this._svg.hasPointerCapture(event.pointerId)) this._svg.releasePointerCapture(event.pointerId);
+
+    if (drag.kind === "pan") {
+      if (!drag.moved && drag.click) drag.click();
+      return;
+    }
 
     if (drag.kind === "draw") {
       const [[x0, y0], [x1, y1]] = [drag.start, drag.current];
@@ -3897,6 +4264,17 @@ class ImmersiveHomePanel extends HTMLElement {
       return;
     }
 
+    if (drag.kind === "room-corner") {
+      if (drag.moved) this._editRoom({ polygon: this._working.polygon }, "change the room");
+      else this._stopEditing();
+      return;
+    }
+    if (drag.kind === "door-end" || drag.kind === "door-move") {
+      if (drag.moved) this._saveDoor(drag.id, this._working.points);
+      else this._stopEditing();
+      return;
+    }
+
     const working = this._working;
     const zone = this._zones.find((z) => z.id === working?.id);
     if (zone && drag.moved) {
@@ -3907,15 +4285,60 @@ class ImmersiveHomePanel extends HTMLElement {
     }
   }
 
+  _stopEditing() {
+    this._working = null;
+    this._renderMap();
+    this._renderSide();
+  }
+
   _cancelDrag() {
     this._drag = null;
     this._working = null;
+    this._svg?.classList.remove("panning");
     this._renderMap();
   }
 
+  /**
+   * Where a dragged room corner goes: onto a corner of another room close by, else
+   * onto one of its walls, so rooms side by side stay side by side. Else on the
+   * 5 cm grid.
+   */
+  _snapCorner(point) {
+    const reach = this._unit * 2;
+    const others = (this._plan?.rooms || []).filter((room) => room.name !== this._selectedRoom && room.polygon?.length >= 3);
+    let best = null;
+    for (const room of others) {
+      for (const corner of room.polygon) {
+        const distance = Math.hypot(point[0] - corner[0], point[1] - corner[1]);
+        if (distance <= reach && (!best || distance < best.distance)) best = { point: [corner[0], corner[1]], distance };
+      }
+    }
+    if (best) return best.point;
+    for (const room of others) {
+      room.polygon.forEach((a, i) => {
+        const projected = projectOnSegment(point, a, room.polygon[(i + 1) % room.polygon.length]);
+        if (projected.distance <= reach && (!best || projected.distance < best.distance)) best = projected;
+      });
+    }
+    if (best) return best.point.map((v) => Math.round(v * 1000) / 1000);
+    return point.map(snap);
+  }
+
   _removeCorner(event) {
+    const roomCorner = event.target.closest("[data-room-corner]");
+    if (roomCorner && this._tab === "rooms") {
+      event.preventDefault();
+      const polygon = this._roomPolygon(this._selectedRoom);
+      if (!polygon) return;
+      if (polygon.length <= 3) {
+        this._setStatus("A room needs at least 3 corners.");
+        return;
+      }
+      this._editRoom({ polygon: polygon.filter((_, i) => i !== Number(roomCorner.dataset.roomCorner)) }, "remove the corner");
+      return;
+    }
     const corner = event.target.closest("[data-corner]");
-    if (!corner) return;
+    if (!corner || this._tab !== "zones") return;
     event.preventDefault();
     const zone = this._zone(this._selected);
     if (!zone) return;
@@ -3929,7 +4352,22 @@ class ImmersiveHomePanel extends HTMLElement {
 
   _key(event) {
     const typing = event.composedPath().some((element) => ["INPUT", "SELECT", "TEXTAREA"].includes(element.tagName));
-    if (typing || this._tab !== "zones") return;
+    if (typing) return;
+    if (this._tab === "rooms") {
+      if (event.key === "Escape") {
+        if (this._drag) this._cancelDrag();
+        else if (this._addingDoor) this._setAddingDoor(false);
+        else if (this._selectedDoor !== null) {
+          this._selectedDoor = null;
+          this._renderMap();
+          this._renderSide();
+        } else this._selectRoom(null);
+      } else if ((event.key === "Delete" || event.key === "Backspace") && this._selectedDoor !== null) {
+        this._deleteDoor(this._selectedDoor);
+      }
+      return;
+    }
+    if (this._tab !== "zones") return;
     if (event.key === "Escape") {
       if (this._drag) this._cancelDrag();
       else if (this._drawing) this._setDrawing(false);
@@ -3938,6 +4376,78 @@ class ImmersiveHomePanel extends HTMLElement {
       const zone = this._zone(this._selected);
       if (zone) this._delete(zone);
     }
+  }
+
+  // Changes to the floor plan, made on top of the revision this page knows
+
+  async _editPlan(message, what) {
+    const result = await this._call({ ...message, base_revision: this._revision }, what);
+    if (result === undefined || this._revision >= result.revision) {
+      this._working = null;
+      this._pendingRevision = null;
+    } else {
+      this._pendingRevision = result.revision;
+    }
+    return result;
+  }
+
+  async _editRoom(changes, what) {
+    const room = this._selectedRoom;
+    const result = await this._editPlan({ type: "immersive_home/floor_plan/edit_room", room, ...changes }, what);
+    if (result?.result?.room && this._selectedRoom === room) this._selectedRoom = result.result.room;
+    this._renderMap();
+    this._renderSide();
+  }
+
+  async _saveDoor(id, points) {
+    const message = { type: "immersive_home/floor_plan/save_door", points: points.map(([x, z]) => [Number(x.toFixed(3)), Number(z.toFixed(3))]) };
+    if (id !== null && id !== undefined) message.door_id = id;
+    const result = await this._editPlan(message, id === null ? "add the door" : "move the door");
+    if (result?.result?.door_id !== undefined) this._selectedDoor = result.result.door_id;
+    this._renderMap();
+    this._renderSide();
+  }
+
+  async _deleteDoor(id) {
+    const door = this._door(id);
+    if (!door || !window.confirm(`Delete the door between ${(door.rooms || []).join(" and ")}?`)) return;
+    await this._editPlan({ type: "immersive_home/floor_plan/delete_door", door_id: id }, "delete the door");
+    if (this._selectedDoor === id) this._selectedDoor = null;
+    this._renderMap();
+    this._renderSide();
+  }
+
+  _setAddingDoor(adding) {
+    this._addingDoor = adding;
+    this._setStatus(adding ? `Click on the wall of ${this._selectedRoom} where the door goes.` : "");
+    this._renderMap();
+    this._renderSide();
+  }
+
+  /** A new door on the selected room's wall closest to `floor`, NEW_DOOR_WIDTH wide. */
+  _addDoorAt(floor) {
+    const polygon = this._roomPolygon(this._selectedRoom);
+    if (!polygon) return;
+    let best = null;
+    polygon.forEach((a, i) => {
+      const b = polygon[(i + 1) % polygon.length];
+      const projected = projectOnSegment(floor, a, b);
+      if (!best || projected.distance < best.distance) best = { ...projected, a, b };
+    });
+    if (!best || best.distance > Math.max(0.6, this._unit * 4)) {
+      this._setStatus(`Click on a wall of ${this._selectedRoom}, where the door goes.`);
+      return;
+    }
+    const width = Math.min(NEW_DOOR_WIDTH, best.length - 0.1);
+    if (width < MIN_DOOR_WIDTH) {
+      this._setStatus("This wall is too short for a door.");
+      return;
+    }
+    const along = clamp(best.t * best.length, width / 2, best.length - width / 2);
+    const dir = [(best.b[0] - best.a[0]) / best.length, (best.b[1] - best.a[1]) / best.length];
+    const at = (d) => [best.a[0] + dir[0] * d, best.a[1] + dir[1] * d];
+    this._addingDoor = false;
+    this._saveDoor(null, [at(along - width / 2), at(along + width / 2)]);
   }
 
   _newName() {
@@ -3990,10 +4500,13 @@ class ImmersiveHomePanel extends HTMLElement {
 }
 
 const PANEL_STYLES = `
+  /* The page fills the window, only the side and the plan's view move */
   :host {
     display: flex;
     flex-direction: column;
-    height: 100%;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
     background: var(--primary-background-color);
     color: var(--primary-text-color);
     font-family: var(--paper-font-body1_-_font-family, inherit);
@@ -4054,11 +4567,30 @@ const PANEL_STYLES = `
   :host(:not([tab="zones"])) .zones-side { display: none; }
   :host([tab="zones"]) .tab-side { display: none; }
   :host([tab="setup"]) aside { width: 460px; }
-  .main { flex: 1; display: flex; min-height: 0; }
-  :host([narrow]) .main { flex-direction: column; overflow: auto; }
-  .map { position: relative; flex: 1; min-width: 0; min-height: 300px; padding: 16px; box-sizing: border-box; }
-  svg.plan { width: 100%; height: 100%; touch-action: none; user-select: none; }
+  .tabs, .toolbar { flex: none; }
+  .main { flex: 1; display: flex; min-height: 0; overflow: hidden; }
+  :host([narrow]) .main { flex-direction: column; }
+  .map { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+  :host([narrow]) .map { flex: 0 0 55%; }
+  svg.plan { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; cursor: grab; }
+  svg.plan.panning { cursor: grabbing; }
   svg.plan.drawing { cursor: crosshair; }
+  .zoom { position: absolute; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 6px; }
+  .zoom button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 1px solid var(--divider-color);
+    border-radius: 50%;
+    background: var(--card-background-color, #fff);
+    color: var(--primary-text-color);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+    cursor: pointer;
+    --mdc-icon-size: 20px;
+  }
   .message { position: absolute; inset: 40% 16px auto; text-align: center; color: var(--secondary-text-color); }
   aside {
     width: 300px;
@@ -4069,7 +4601,7 @@ const PANEL_STYLES = `
     border-left: 1px solid var(--divider-color);
     background: var(--card-background-color);
   }
-  :host([narrow]) aside { width: auto; border-left: none; border-top: 1px solid var(--divider-color); }
+  :host([narrow]) aside, :host([narrow][tab="setup"]) aside { flex: 1; width: auto; min-height: 0; border-left: none; border-top: 1px solid var(--divider-color); }
   .heading { font-weight: 500; margin-bottom: 8px; }
   .row {
     display: flex;
@@ -4153,11 +4685,45 @@ const PANEL_STYLES = `
   .outline.selected { stroke: var(--primary-color); stroke-width: 4px; }
   .area-name { font-size: 0.75em; }
   .area-name.none { font-style: italic; }
-  .room-row { padding: 8px; border-radius: 8px; cursor: pointer; }
-  .room-row:hover { background: var(--secondary-background-color); }
-  .room-row.selected { background: color-mix(in srgb, var(--primary-color) 14%, transparent); }
-  .room-head { display: flex; align-items: center; gap: 8px; }
+  .room-row { padding: 8px; border-radius: 8px; }
+  .room-row:not(.selected):hover { background: var(--secondary-background-color); }
+  .room-row.selected { background: color-mix(in srgb, var(--primary-color) 10%, transparent); }
+  .room-head { display: flex; align-items: center; gap: 8px; cursor: pointer; }
   .room-head .name { flex: 1; }
+  .room-head .area-label { color: var(--secondary-text-color); font-size: 12px; }
+  .room-head .area-label.none { font-style: italic; }
+  .room-details { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 4px 18px; }
+  .room-details .room-people { margin: 0; }
+  .room-details .hint { margin: 0; }
+  .room-details .subheading { margin: 4px 0 -4px; }
+  .with-unit { display: flex; align-items: center; gap: 6px; color: var(--primary-text-color); }
+  .with-unit input { width: 90px; }
+  .door-row { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 6px; font-size: 13px; cursor: pointer; --mdc-icon-size: 18px; }
+  .door-row .name { flex: 1; }
+  .door-row.selected { background: color-mix(in srgb, var(--primary-color) 18%, transparent); }
+  .small-button {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: 6px;
+    padding: 6px 12px;
+    border: 1px solid var(--primary-color);
+    border-radius: 16px;
+    background: none;
+    color: var(--primary-color);
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+    --mdc-icon-size: 18px;
+  }
+  .small-button.active { background: color-mix(in srgb, var(--primary-color) 15%, transparent); }
+  .corner.room-handle { stroke: var(--primary-color); }
+  .mid.room-handle { fill: var(--primary-color); }
+  .door-edit .door-line { stroke: #8d6e63; stroke-width: 7px; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+  .door-edit.selected .door-line { stroke: var(--primary-color); }
+  .door-edit .door-hit { stroke: transparent; stroke-width: 20px; vector-effect: non-scaling-stroke; cursor: move; }
+  .door-end { fill: var(--card-background-color, #fff); stroke: #8d6e63; stroke-width: 2px; vector-effect: non-scaling-stroke; cursor: grab; }
+  .door-edit.selected .door-end { stroke: var(--primary-color); }
   .room-head .count { color: var(--secondary-text-color); font-size: 13px; }
   .room-head .state { border-color: var(--primary-color); }
   .room-head .state.occupied { background: var(--primary-color); }
