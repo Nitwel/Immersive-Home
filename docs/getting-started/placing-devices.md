@@ -67,9 +67,9 @@ Some widgets have physical controls you use like real ones. A **knob** turns thr
 | Humidifier: a knob for the target humidity, power and mode | `humidifier` |
 | Cover: open, stop, close, a pull bar for the position, and a small knob to tilt the slats | `cover` |
 | Fan: power, a speed knob, an oscillation switch, preset chips and the direction | `fan` |
-| Vacuum: start/pause, stop, return to dock, locate, spot clean, fan speed and battery | `vacuum` |
+| Vacuum: the robot ringed in the colour of what it's doing, its state and battery, keys to start or pause, dock, locate, stop and spot clean, and suction levels as chips | `vacuum` |
 | Alarm panel: for a number code, a keypad: choose how to arm, type the code and press Enter. Without a code, a key per arm mode or a Disarm key; text codes get a text field. | `alarm_control_panel` |
-| Lock: a thumb-turn | `lock` |
+| Lock: a thumb-turn with Unlock and Lock at its two ends | `lock` |
 | Select: a selector knob with the options around it, or a dropdown for long lists | `select`, `input_select` |
 | Text | `text`, `input_text` |
 | Date and time | `date`, `time`, `datetime` |

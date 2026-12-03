@@ -8,9 +8,10 @@ const Entity = preload ("../entity.gd")
 const UI = preload ("../entity_ui.gd")
 const KnobScene = preload ("res://content/ui/components/knob/knob.tscn")
 
-const WIDTH = 0.14
-const HEIGHT = 0.16
+const WIDTH = 0.18
+const HEIGHT = 0.215
 const TOP = HEIGHT / 2
+const KNOB_SIZE = 0.07
 
 const LOCKED_COLOR = Color(0.45, 0.85, 0.55)
 const UNLOCKED_COLOR = Color(1.0, 0.72, 0.3)
@@ -30,7 +31,9 @@ const STATES = {
 }
 
 var name_label: Label3D
+var state_icon: Label3D
 var state_label: Label3D
+var hint_label: Label3D
 ## Thumb-turn: 0 unlocked (bar upright), 1 locked (bar across).
 var knob: Knob3D
 var unlocked_mark: Label3D
@@ -46,11 +49,19 @@ func _ready():
 	icon.value = "lock"
 
 	UI.card(self, Vector2(WIDTH, HEIGHT))
-	name_label = UI.label(self, entity_id, 20, Vector3(0, TOP - 0.018, 0), HORIZONTAL_ALIGNMENT_CENTER)
-	state_label = UI.label(self, "", 18, Vector3(0, -TOP + 0.017, 0), HORIZONTAL_ALIGNMENT_CENTER)
+	name_label = UI.label(self, entity_id, 15, Vector3(0, TOP - 0.022, 0), HORIZONTAL_ALIGNMENT_CENTER)
+	name_label.font = UI.CaptionFont
+	state_icon = UI.label(self, "lock", 18, Vector3(0, TOP - 0.046, 0), HORIZONTAL_ALIGNMENT_CENTER, true)
+	state_label = UI.label(self, "", 15, Vector3(0, TOP - 0.046, 0), HORIZONTAL_ALIGNMENT_LEFT)
+	state_label.font = UI.CaptionFont
+	hint_label = UI.label(self, "Turn it like a key. To unlock, turn it back and hold.", 10, Vector3(0, -TOP + 0.024, 0), HORIZONTAL_ALIGNMENT_CENTER)
+	UI.wrap(hint_label, WIDTH - 0.03)
+	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hint_label.modulate = UI.MUTED_COLOR
 
 	knob = KnobScene.instantiate()
-	knob.size = Vector3(0.055, 0.055, 0.02)
+	knob.size = Vector3(KNOB_SIZE, KNOB_SIZE, 0.022)
 	knob.grip = Knob3D.Grip.BAR
 	knob.sweep_degrees = 90
 	knob.min = 0
@@ -60,7 +71,7 @@ func _ready():
 	knob.show_label = false
 	# Its quarter turn runs from upright (unlocked) to across (locked)
 	knob.rotation.z = -PI / 4
-	knob.position = Vector3(-0.008, -0.004, 0.002)
+	knob.position = Vector3(-0.022, -0.016, 0.002)
 	add_child(knob)
 	knob.on_released.connect(_on_turned)
 	knob.on_pressed.connect(func(from_afar):
@@ -68,9 +79,11 @@ func _ready():
 			_click_from_afar()
 	)
 
-	# Where each end of the turn is: open above the bar, locked beside it
-	unlocked_mark = UI.label(self, "lock_open", 16, knob.position + Vector3(0, 0.041, 0), HORIZONTAL_ALIGNMENT_CENTER, true)
-	locked_mark = UI.label(self, "lock", 16, knob.position + Vector3(0.043, 0, 0), HORIZONTAL_ALIGNMENT_CENTER, true)
+	# Where each end of the turn is: Unlock above the bar, Lock beside it
+	unlocked_mark = UI.label(self, "Unlock", 12, knob.position + Vector3(0, KNOB_SIZE / 2 + 0.014, 0), HORIZONTAL_ALIGNMENT_CENTER)
+	locked_mark = UI.label(self, "Lock", 12, knob.position + Vector3(KNOB_SIZE / 2 + 0.01, 0, 0), HORIZONTAL_ALIGNMENT_LEFT)
+	for mark in [unlocked_mark, locked_mark]:
+		mark.font = UI.CaptionFont
 
 	set_state(await HomeApi.get_state(entity_id))
 
@@ -85,7 +98,7 @@ func set_state(state_info):
 	state = str(state_info["state"])
 	var attributes = UI.attributes_of(state_info)
 
-	UI.fit_label(name_label, UI.entity_name(entity_id, attributes), WIDTH - 0.02)
+	UI.fit_label(name_label, UI.entity_name(entity_id, attributes), WIDTH - 0.03)
 
 	icon.value = "lock" if state == "locked" else "lock_open"
 
@@ -100,12 +113,29 @@ func set_state(state_info):
 
 ## The state, or a hint while one is up, and which end of the turn is lit.
 func _show_state():
+	var look = STATES.get(state, ["question_mark", state.capitalize()])
 	if Time.get_ticks_msec() >= _hint_until:
-		state_label.text = STATES.get(state, ["question_mark", state.capitalize()])[1]
+		_set_state_text(look[1])
+	state_icon.text = look[0]
 	var known = state in ["locked", "unlocked", "open"]
 	locked_mark.modulate = LOCKED_COLOR if state == "locked" else Color(1, 1, 1, 0.4)
 	unlocked_mark.modulate = UNLOCKED_COLOR if known and state != "locked" else Color(1, 1, 1, 0.4)
-	state_label.modulate = Color(1.0, 0.45, 0.3) if state == "jammed" else Color(1, 1, 1, 0.8)
+	var color = UI.TEXT_COLOR
+	if state == "jammed":
+		color = Color(1.0, 0.45, 0.3)
+	elif state == "locked":
+		color = LOCKED_COLOR
+	elif known:
+		color = UNLOCKED_COLOR
+	state_label.modulate = color
+	state_icon.modulate = color
+
+## The state line: its icon and [param text], centred together.
+func _set_state_text(text: String):
+	state_label.text = text
+	var width = UI.text_width(text, state_label.font_size, UI.CaptionFont) + 0.022
+	state_icon.position.x = -width / 2 + 0.008
+	state_label.position.x = -width / 2 + 0.022
 
 func _is_busy() -> bool:
 	return state.ends_with("ing")||UI.is_unavailable(state)
@@ -134,7 +164,7 @@ func _show_hold(progress: float):
 		_show_state()
 		return
 	unlocked_mark.modulate = Color(1, 1, 1, 0.4).lerp(UNLOCKED_COLOR, progress)
-	state_label.text = "Hold to unlock…"
+	_set_state_text("Hold to unlock…")
 	_hint_until = Time.get_ticks_msec() + 100
 
 ## The hand let go: a quarter turn locks; released before the hold, it springs back.
@@ -161,7 +191,7 @@ func _click_from_afar():
 
 ## Shows [param text] in place of the state for a moment.
 func _hint(text: String):
-	state_label.text = text
+	_set_state_text(text)
 	_hint_until = Time.get_ticks_msec() + HINT_MS
 	get_tree().create_timer(HINT_MS / 1000.0).timeout.connect(func():
 		if is_instance_valid(self):
