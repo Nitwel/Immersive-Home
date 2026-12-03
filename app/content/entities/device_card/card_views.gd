@@ -13,6 +13,7 @@ const UI = preload ("../entity_ui.gd")
 const CardEntities = preload ("./card_entities.gd")
 const DeviceUtils = preload ("res://content/ui/menu/edit/device_utils.gd")
 const ButtonScene = preload ("res://content/ui/components/button/button.tscn")
+const RingShader = preload ("./orb_ring.gdshader")
 
 ## Holding the orb at least this long brings the touch panel to the user.
 const HOLD_TIME = 0.5
@@ -28,6 +29,8 @@ class View extends Node3D:
 
 	var _content: Node3D
 	var _refreshers: Array = []
+	## Called every frame, for what moves between state updates.
+	var _tickers: Array = []
 
 	func _init(card_node):
 		card = card_node
@@ -44,6 +47,10 @@ class View extends Node3D:
 	func refresh():
 		for refresher in _refreshers:
 			refresher.call()
+
+	func _process(_delta):
+		for ticker in _tickers:
+			ticker.call()
 
 	## A short grow when the view appears, so a stage change reads as one object changing.
 	func pop_in():
@@ -94,8 +101,9 @@ class View extends Node3D:
 	## Soft light behind an orb that is on.
 	func glow(parent: Node3D, diameter: float, at: Vector3) -> MeshInstance3D:
 		var gradient = Gradient.new()
-		gradient.set_color(0, Color(CardEntities.ON_COLOR, 0.55))
-		gradient.set_color(1, Color(CardEntities.ON_COLOR, 0.0))
+		# White, tinted by the material's albedo to the device's colour
+		gradient.set_color(0, Color(1, 1, 1, 0.55))
+		gradient.set_color(1, Color(1, 1, 1, 0.0))
 		var texture = GradientTexture2D.new()
 		texture.gradient = gradient
 		texture.fill = GradientTexture2D.FILL_RADIAL
@@ -138,26 +146,111 @@ class View extends Node3D:
 				card.summon()
 		)
 
-		_refreshers.append(func():
+		var ring = orb_ring(parent, ORB_SIZE * 1.3, at + Vector3(0, 0, ORB_SIZE * 0.3 + 0.001))
+		var panel: Panel3D = button.get_node("Body/Panel3D")
+		var animations = {"pulse": null, "spin": null}
+
+		var update = func():
 			var main_state = state(main.id) if main != null else null
-			var active = main != null && CardEntities.is_active(main.id, main_state)
+			var look = CardEntities.orb_look(main.id, main_state) if main != null \
+				else {"look": CardEntities.Look.OFF, "color": CardEntities.OFF_COLOR, "progress": -1.0, "spin": 0.0}
 			icon.text = CardEntities.icon(main.id, main_state) if main != null else card.device_icon
-			icon.modulate = CardEntities.ON_COLOR if active else Color.WHITE
-			icon.modulate.a = 0.45 if main_state != null && CardEntities.is_unavailable(main_state) else 1.0
-			light.visible = active
-		)
+			_show_look(look, icon, panel, ring, light, animations)
+		_refreshers.append(update)
+		# A timer's ring runs down between state updates
+		if main != null && CardEntities.domain_of(main.id) == "timer":
+			_tickers.append(func(): ring.material_override.set_shader_parameter("progress", CardEntities.orb_look(main.id, state(main.id)).progress))
 		return button
+
+	## A ring of [param diameter] drawn by orb_ring.gdshader.
+	func orb_ring(parent: Node3D, diameter: float, at: Vector3) -> MeshInstance3D:
+		var quad = QuadMesh.new()
+		quad.size = Vector2(diameter, diameter)
+		var mesh = MeshInstance3D.new()
+		mesh.mesh = quad
+		var material = ShaderMaterial.new()
+		material.shader = RingShader
+		material.render_priority = 12
+		mesh.material_override = material
+		mesh.position = at
+		parent.add_child(mesh)
+		return mesh
+
+	## Lit in its colour, hollow, dashed or pulsing red: see CardEntities.orb_look.
+	func _show_look(look: Dictionary, icon: Label3D, panel: Panel3D, ring: MeshInstance3D, light: MeshInstance3D, animations: Dictionary):
+		var material: ShaderMaterial = ring.material_override
+		var color: Color = look.color
+		var kind = look.look
+		material.set_shader_parameter("progress", look.progress)
+		material.set_shader_parameter("dashes", 14.0 if kind == CardEntities.Look.UNAVAILABLE else 0.0)
+		match kind:
+			CardEntities.Look.ON, CardEntities.Look.ALERT:
+				material.set_shader_parameter("ring_color", color)
+				material.set_shader_parameter("track_color", Color(color, 0.2))
+				panel.fill = Color(color.darkened(0.55), 0.92)
+				panel.fill_border = Color(color, 0.0)
+				icon.modulate = color.lightened(0.25)
+			CardEntities.Look.OFF:
+				# Hollow: a thin pale ring round a see-through middle
+				material.set_shader_parameter("ring_color", Color(1, 1, 1, 0.75))
+				material.set_shader_parameter("track_color", Color(1, 1, 1, 0.18))
+				panel.fill = Color(0.1, 0.11, 0.13, 0.35)
+				panel.fill_border = Color(1, 1, 1, 0.0)
+				icon.modulate = Color(1, 1, 1, 0.85)
+			CardEntities.Look.UNAVAILABLE:
+				material.set_shader_parameter("ring_color", Color(1, 1, 1, 0.45))
+				panel.fill = Color(0.1, 0.11, 0.13, 0.25)
+				panel.fill_border = Color(1, 1, 1, 0.0)
+				icon.modulate = Color(1, 1, 1, 0.4)
+		light.visible = kind == CardEntities.Look.ON or kind == CardEntities.Look.ALERT
+		light.material_override.albedo_color = Color(color, 1.0)
+
+		# Something needs attention: the ring and glow breathe
+		var pulsing = kind == CardEntities.Look.ALERT
+		if pulsing and animations.pulse == null:
+			var tween = create_tween().set_loops()
+			tween.tween_property(ring, "scale", Vector3.ONE * 1.12, 0.5).set_trans(Tween.TRANS_SINE)
+			tween.parallel().tween_property(light, "scale", Vector3.ONE * 1.25, 0.5).set_trans(Tween.TRANS_SINE)
+			tween.tween_property(ring, "scale", Vector3.ONE, 0.5).set_trans(Tween.TRANS_SINE)
+			tween.parallel().tween_property(light, "scale", Vector3.ONE, 0.5).set_trans(Tween.TRANS_SINE)
+			animations.pulse = tween
+		elif not pulsing and animations.pulse != null:
+			animations.pulse.kill()
+			animations.pulse = null
+			ring.scale = Vector3.ONE
+			light.scale = Vector3.ONE
+
+		# A running fan turns, faster with each speed
+		var spin: float = look.spin
+		if animations.spin != null:
+			animations.spin.kill()
+			animations.spin = null
+		if spin > 0:
+			icon.rotation.z = 0
+			var tween = create_tween().set_loops()
+			tween.tween_property(icon, "rotation:z", -TAU, 1.0 / spin).from(0.0)
+			animations.spin = tween
+		else:
+			icon.rotation.z = 0
 
 
 ## Far away: the orb and the one value worth reading from across the room.
 class Orb extends View:
 	func build():
 		orb(_content, Vector3.ZERO)
-		var value = floating_label(_content, 22, Vector3(0, -ORB_SIZE / 2 - 0.018, 0.01))
+		# Below the ring, which reaches out to 0.65 orb sizes
+		var value = floating_label(_content, 22, Vector3(0, -ORB_SIZE * 0.65 - 0.016, 0.01))
 		var parts = CardEntities.split(card.get_children_data())
 		_refreshers.append(func(): value.text = CardEntities.key_value(parts, card.states))
+		# A running timer's time left floats under it, counting down
+		if parts.main != null && CardEntities.domain_of(parts.main.id) == "timer":
+			_tickers.append(func():
+				var text = CardEntities.timer_text(state(parts.main.id))
+				if text != "":
+					value.text = text
+			)
 
-		bounds = Rect2(-ORB_SIZE * 0.65, -ORB_SIZE / 2 - 0.032, ORB_SIZE * 1.3, ORB_SIZE + 0.032)
+		bounds = Rect2(-ORB_SIZE * 0.65, -ORB_SIZE * 0.65 - 0.03, ORB_SIZE * 1.3, ORB_SIZE * 1.3 + 0.03)
 		back = -0.002
 
 

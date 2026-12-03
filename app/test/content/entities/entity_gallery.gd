@@ -412,6 +412,17 @@ func _build_gallery():
 		["Unsupported child", "device_card.partial", false, null, {"title": "Partial", "preview_stage": 2, "children": [
 			{"id": "foo.unsupported"}, {"id": "switch.off"}]}],
 	])
+	# One far-away orb per look: lit in the device's colour, hollow, dashed, pulsing red,
+	# a ring running down, a turning fan
+	var orbs = []
+	for entry in [["Light, coloured", "light.rgb", "lightbulb"], ["Switch off", "switch.off", "power"],
+			["Unavailable", "switch.unavailable", "power"], ["Lock unlocked", "lock.garage", "lock"],
+			["Lock locked", "lock.front_door", "lock"], ["Heating", "climate.living_room", "thermostat"],
+			["Timer running", "timer.active", "timer"], ["Playing", "media_player.playing", "play_circle"],
+			["Fan turning", "fan.ceiling", "mode_fan"], ["Vacuum error", "vacuum.error", "cleaning_services"]]:
+		orbs.append([entry[0], "device_card.orb_" + entry[1].replace(".", "_"), false, null,
+			{"title": entry[0], "icon": entry[2], "preview_stage": 0, "children": [{"id": entry[1]}]}])
+	_entity_cell("Orb states", orbs)
 
 	if _args.has("edge-cases"):
 		_add_edge_case_states()

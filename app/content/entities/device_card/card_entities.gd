@@ -237,3 +237,146 @@ static func key_value(parts: Dictionary, states: Dictionary) -> String:
 		# "On" / "Off" is already told by the orb's glow
 		return "" if text in ["On", "Off"] else text
 	return ""
+
+# --- How the orb looks from across the room ------------------------------------
+
+enum Look {ON, OFF, UNAVAILABLE, ALERT}
+
+const ALERT_COLOR = Color(1.0, 0.36, 0.3)
+const HEAT_COLOR = Color(1.0, 0.54, 0.3)
+const COOL_COLOR = Color(0.42, 0.71, 1.0)
+const SAFE_COLOR = Color(0.45, 0.85, 0.55)
+const DOMAIN_COLORS = {
+	"media_player": Color(0.71, 0.61, 1.0),
+	"fan": Color(0.35, 0.82, 0.91),
+	"vacuum": Color(0.35, 0.82, 0.91),
+	"humidifier": Color(0.42, 0.71, 1.0),
+}
+## Binary sensors whose "on" is something to go and look at.
+const ALERT_CLASSES = ["smoke", "gas", "moisture", "problem", "safety", "carbon_monoxide", "tamper"]
+
+## The orb's look for an entity, the same language for every device: lit in the
+## device's colour while on, a hollow ring while off, a dashed outline while
+## unavailable, and a red pulsing ring when something needs attention.
+## {look: Look, color: Color, progress: 0-1 or -1 for none, spin: turns per second}
+static func orb_look(entity_id: String, state_info) -> Dictionary:
+	var look = {"look": Look.OFF, "color": OFF_COLOR, "progress": -1.0, "spin": 0.0}
+	if state_info == null or state_of(state_info) == "unavailable" or (is_unavailable(state_info) and domain_of(entity_id) not in PRESS_DOMAINS):
+		look.look = Look.UNAVAILABLE
+		return look
+
+	var domain = domain_of(entity_id)
+	var state = state_of(state_info)
+	var attributes = attributes_of(state_info)
+	var lit = func(color: Color):
+		look.look = Look.ON
+		look.color = color
+	var alert = func():
+		look.look = Look.ALERT
+		look.color = ALERT_COLOR
+
+	match domain:
+		"light":
+			if state == "on":
+				lit.call(_light_color(attributes))
+		"climate":
+			var doing = str(attributes.get("hvac_action", state))
+			if doing in ["heating", "preheating", "heat"]:
+				lit.call(HEAT_COLOR)
+			elif doing in ["cooling", "cool"]:
+				lit.call(COOL_COLOR)
+			elif state != "off":
+				lit.call(ON_COLOR)
+		"lock":
+			if state == "locked":
+				lit.call(SAFE_COLOR)
+			elif state in ["unlocked", "open", "jammed"]:
+				alert.call()
+		"alarm_control_panel":
+			if state == "triggered":
+				alert.call()
+			elif state.begins_with("armed"):
+				lit.call(SAFE_COLOR)
+		"vacuum":
+			if state == "error":
+				alert.call()
+			elif state in ["cleaning", "returning"]:
+				lit.call(DOMAIN_COLORS.vacuum)
+		"binary_sensor":
+			if state == "on":
+				if attributes.get("device_class") in ALERT_CLASSES:
+					alert.call()
+				else:
+					lit.call(ON_COLOR)
+		"fan":
+			if state == "on":
+				lit.call(DOMAIN_COLORS.fan)
+				# Faster with each speed
+				var percentage = attributes.get("percentage")
+				look.spin = 0.4 + (float(percentage) / 100.0 * 1.2 if percentage != null else 0.6)
+		"timer":
+			if state in ["active", "paused"]:
+				lit.call(ON_COLOR)
+				look.progress = timer_left(state_info)
+		"media_player":
+			if state in ["playing", "on"]:
+				lit.call(DOMAIN_COLORS.media_player)
+			var duration = attributes.get("media_duration")
+			if state in ["playing", "paused"] and duration != null and float(duration) > 0 and attributes.get("media_position") != null:
+				look.progress = clampf(float(attributes["media_position"]) / float(duration), 0.0, 1.0)
+		"number", "input_number":
+			look.look = Look.ON
+			look.color = ON_COLOR
+			var low = float(attributes.get("min", 0))
+			var high = float(attributes.get("max", 100))
+			if state.is_valid_float() and high > low:
+				look.progress = clampf((float(state) - low) / (high - low), 0.0, 1.0)
+		_:
+			if is_active(entity_id, state_info):
+				lit.call(DOMAIN_COLORS.get(domain, ON_COLOR))
+	return look
+
+## A lit light's own colour, kept bright enough to read as light.
+static func _light_color(attributes: Dictionary) -> Color:
+	var rgb = attributes.get("rgb_color")
+	if rgb is Array and rgb.size() >= 3:
+		var color = Color8(int(rgb[0]), int(rgb[1]), int(rgb[2]))
+		color.v = maxf(color.v, 0.85)
+		return color
+	return ON_COLOR
+
+## How much of a running timer is left, 0-1; -1 when it can't tell.
+static func timer_left(state_info) -> float:
+	var attributes = attributes_of(state_info)
+	var total = _seconds(str(attributes.get("duration", "")))
+	if total <= 0:
+		return -1.0
+	var left := -1.0
+	if state_of(state_info) == "paused":
+		left = _seconds(str(attributes.get("remaining", "")))
+	elif attributes.get("finishes_at") != null:
+		left = Time.get_unix_time_from_datetime_string(str(attributes["finishes_at"])) - Time.get_unix_time_from_system()
+	return clampf(left / total, 0.0, 1.0) if left >= 0 else -1.0
+
+static func _seconds(text: String) -> int:
+	var seconds = 0
+	for part in text.split(":"):
+		if not part.is_valid_int():
+			return 0
+		seconds = seconds * 60 + int(part)
+	return seconds
+
+## A running or paused timer's time left, "04:12" ("1:02:05" from an hour); "" otherwise.
+static func timer_text(state_info) -> String:
+	var state = state_of(state_info)
+	var attributes = attributes_of(state_info)
+	var left := -1
+	if state == "paused":
+		left = _seconds(str(attributes.get("remaining", "")))
+	elif state == "active" and attributes.get("finishes_at") != null:
+		left = maxi(0, Time.get_unix_time_from_datetime_string(str(attributes["finishes_at"])) - int(Time.get_unix_time_from_system()))
+	if left < 0:
+		return ""
+	if left >= 3600:
+		return "%d:%02d:%02d" % [floori(left / 3600.0), floori(left / 60.0) % 60, left % 60]
+	return "%02d:%02d" % [floori(left / 60.0), left % 60]

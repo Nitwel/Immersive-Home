@@ -26,6 +26,7 @@ func _ready():
 	_check_entities()
 	await _check_stages()
 	_check_options()
+	_check_orb_looks()
 
 	print("%d failures" % _failures)
 	get_tree().quit(_failures)
@@ -138,3 +139,26 @@ func _check_options():
 	_check(!options.has("preview_stage") && !options.has("columns"), "previews and the old grid columns aren't saved")
 	_check(card.forced_stage == 2, "a preview pins the stage")
 	card.queue_free()
+
+func _check_orb_looks():
+	var Look = CardEntities.Look
+	var look = func(id, state, attributes = {}): return CardEntities.orb_look(id, {"state": state, "attributes": attributes})
+	var red = look.call("light.lamp", "on", {"rgb_color": [255, 0, 0]})
+	_check(red.look == Look.ON && red.color.r > 0.8 && red.color.g < 0.2, "a lit light glows in its own colour")
+	_check(look.call("switch.plug", "off").look == Look.OFF, "off is a hollow ring")
+	_check(look.call("switch.plug", "unavailable").look == Look.UNAVAILABLE, "unavailable is a dashed outline")
+	_check(look.call("scene.movie", "unknown").look == Look.OFF, "a scene that never ran isn't unavailable")
+	_check(look.call("lock.door", "locked").look == Look.ON && look.call("lock.door", "unlocked").look == Look.ALERT,
+		"a lock is lit while locked and pulses red while unlocked")
+	_check(look.call("vacuum.robot", "error").look == Look.ALERT, "a vacuum in error pulses red")
+	_check(look.call("binary_sensor.leak", "on", {"device_class": "moisture"}).look == Look.ALERT, "a leak pulses red")
+	_check(look.call("climate.room", "heat", {"hvac_action": "heating"}).color == CardEntities.HEAT_COLOR, "heating glows orange")
+	var fast = look.call("fan.ceiling", "on", {"percentage": 100})
+	var slow = look.call("fan.ceiling", "on", {"percentage": 33})
+	_check(fast.spin > slow.spin && slow.spin > 0, "a fan turns, faster with each speed")
+	var song = look.call("media_player.tv", "playing", {"media_position": 60, "media_duration": 240})
+	_check(is_equal_approx(song.progress, 0.25), "a playing track fills its ring: %s" % song.progress)
+	var finishes = Time.get_datetime_string_from_unix_time(int(Time.get_unix_time_from_system()) + 150) + "+00:00"
+	var timer = {"state": "active", "attributes": {"duration": "0:10:00", "finishes_at": finishes}}
+	_check(absf(CardEntities.orb_look("timer.egg", timer).progress - 0.25) < 0.01, "a timer's ring runs down with the time left")
+	_check(CardEntities.timer_text(timer) in ["02:30", "02:29"], "and the time left floats under it: %s" % CardEntities.timer_text(timer))
