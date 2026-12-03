@@ -116,6 +116,8 @@ func set_state(entity: String, state: Variant, attributes: Dictionary = {}):
 			_simulate_water_heater(current, state, attributes)
 		"update":
 			_simulate_update(entity, current, state)
+		"todo":
+			_simulate_todo(current, state, attributes)
 		_:
 			return null
 
@@ -169,6 +171,16 @@ func get_state_history(entity_ids: Array, start: String, _end = null) -> Diction
 				entries.append({"state": current.state, "attributes": entry_attrs, "time": from + t * (now - from)})
 		elif id.begins_with("binary_sensor."):
 			entries = _binary_history(id, current, from)
+		elif attrs.has("_history"):
+			# Earlier events of an event entity: [[event_type, seconds ago], ...]
+			for past in attrs._history:
+				var fired = now - float(past[1])
+				if fired >= from:
+					var past_attrs = attrs.duplicate()
+					past_attrs.event_type = past[0]
+					entries.append({"state": Time.get_datetime_string_from_unix_time(int(fired)) + "+00:00", "attributes": past_attrs, "time": fired})
+			entries.sort_custom(func(a, b): return a.time < b.time)
+			entries.append({"state": current.state, "attributes": attrs.duplicate(), "time": now})
 		else:
 			entries.append({"state": current.state, "attributes": attrs.duplicate(), "time": now})
 		history[id] = entries
@@ -221,6 +233,37 @@ func get_forecast(entity_id: String, type: String) -> Array:
 				"condition": current.state if i == 0 else ["sunny", "partlycloudy", "rainy", "cloudy"][rng.randi_range(0, 3)],
 				"temperature": high, "templow": snappedf(high - rng.randf_range(5, 9), 0.1)})
 	return forecast
+
+## Adds an item or ticks it off (or on again), counting the open ones like Home Assistant.
+func _simulate_todo(current: Dictionary, state, service_data: Dictionary):
+	var items: Array = current.attributes.get("_items", [])
+	match state:
+		"add":
+			items.append({"uid": str(Time.get_ticks_usec()), "summary": str(service_data.get("item", "")), "status": "needs_action"})
+		"update":
+			for item in items:
+				if item.uid == str(service_data.get("item")) or item.summary == str(service_data.get("item")):
+					item.status = str(service_data.get("status", item.status))
+	current.attributes["_items"] = items
+	current.state = str(items.filter(func(item): return item.status != "completed").size())
+
+## A calendar's events are kept in its "_events" attribute: [{summary, start, end}].
+## Without them, the one event Home Assistant puts in the attributes.
+func get_calendar_events(entity_id: String, start: String, end: String) -> Array:
+	var current = entities.get(entity_id)
+	if current == null:
+		return []
+	var attrs = current.attributes
+	var events = attrs.get("_events", [])
+	if events.is_empty() and attrs.get("message") != null:
+		events = [{"summary": attrs.message, "start": attrs.get("start_time"), "end": attrs.get("end_time"), "location": attrs.get("location", "")}]
+	var from = _parse_iso(start)
+	var to = _parse_iso(end)
+	return events.filter(func(event): return _parse_iso(str(event.end)) > from and _parse_iso(str(event.start)) < to).duplicate(true)
+
+static func _parse_iso(text: String) -> int:
+	const UI = preload ("res://content/entities/entity_ui.gd")
+	return UI.parse_timestamp(text)
 
 ## To-do items are kept in the entity's "_items" attribute.
 func get_todo_items(entity_id: String):

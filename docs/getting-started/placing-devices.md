@@ -34,10 +34,11 @@ Press **Place all** on a device to place it as one device card with all its enti
   - When something needs attention, such as an unlocked door, a triggered alarm, a leak or a vacuum in error, it pulses red.
   - A ring fills as a track plays or runs down with a timer, which counts down under the orb. A fan's icon turns, faster at higher speeds.
   - A person is ringed green at home and blue at a named zone. A camera is a small window with its latest picture.
+  - A device with an update waiting gets a small green badge. A doorbell or button sends ripples out of its orb when it fires. A calendar shows what's on now or next, a to-do list how much is left.
   - Weather shows the weather as its icon with the temperature beneath. Air quality is a leaf in the colour of its band. A door or motion sensor says what it means, like Open or Clear.
 
   Press the orb to turn the device on or off. Hold it to bring the card in front of you.
-- **A few steps away, or when you point at it**, a ring of bubbles opens around the orb, one per entity. Pressing a bubble does that entity's main action: turn it on or off, play or pause, open or close. Something with a value to set is a small knob: a light's brightness, a speaker's volume, a fan's speed, a blind's position, a thermostat's target temperature or a number. Point at it, hold the trigger and roll your wrist to turn it, one click per step, like turning a knob up close. A press without turning does the main action. Locks and alarms have no shortcut, so they can't be opened by accident from across the room. A sensor shows the last three hours as a line under the ring, with how much it changed in the last hour. Weather shows today's high and low and when the rain starts. A person shows the room or zone they're in and since when. A camera's picture grows and goes live, with when motion was last seen.
+- **A few steps away, or when you point at it**, a ring of bubbles opens around the orb, one per entity. Pressing a bubble does that entity's main action: turn it on or off, play or pause, open or close. Something with a value to set is a small knob: a light's brightness, a speaker's volume, a fan's speed, a blind's position, a thermostat's target temperature or a number. Point at it, hold the trigger and roll your wrist to turn it, one click per step, like turning a knob up close. A press without turning does the main action. Locks and alarms have no shortcut, so they can't be opened by accident from across the room. A sensor shows the last three hours as a line under the ring, with how much it changed in the last hour. Weather shows today's high and low and when the rain starts. A person shows the room or zone they're in and since when. A camera's picture grows and goes live, with when motion was last seen. An update waiting shows its versions and becomes an Install bubble. A calendar shows the rest of today, a to-do list its next items.
 - **Within arm's reach** it becomes a panel to touch: push buttons, sliders for brightness, position or volume, and readings as tiles. Press an entity's name to open its full widget next to the card. The device's settings and diagnostics, such as firmware or signal strength, are folded into one line at the bottom.
 
 ## Moving and Removing Widgets
@@ -81,17 +82,16 @@ Some widgets have physical controls you use like real ones. A **knob** turns thr
 | Select: a selector knob with the options around it, or a dropdown for long lists | `select`, `input_select` |
 | Text | `text`, `input_text` |
 | Date and time | `date`, `time`, `datetime` |
-| Update: installed and latest version, install or skip | `update` |
-| To-do list | `todo` |
-| Calendar: the current or next event | `calendar` |
+| Update: the installed and the new version, a line of what's new and a big Install key that fills with the progress. Release notes shows the whole summary; Skip skips the version. | `update` |
+| To-do list: big boxes you tick by touching them (touch a ticked one to bring it back), how many are left, and a field to add an item | `todo` |
+| Calendar: an agenda of the rest of today and tomorrow, with what's on now, start times, all-day events and places | `calendar` |
 | Person and device tracker: the portrait ringed in the zone's colour (green home, blue at a named zone, grey away), a 2D or 3D map, the room from a [Bermuda](https://github.com/agittins/bermuda) BLE tracker, since when they're there, and the phone's battery | `person`, `device_tracker` |
 | Sun: its arc across the sky with sunrise and sunset | `sun` |
 | Air quality: the air quality index, its band and where it sits on the scale, and the pollutants measured | `air_quality` |
-| Display only | `zone`, `event`, `image` |
+| Event: what fired last, like a doorbell ring or a double press, how long ago, and the ones before it | `event` |
+| Display only | `zone`, `image` |
 
 ### Known Limitations
 
 - Locks that need a code can't be unlocked from the widget.
-- To-do items can't be ticked off from the widget.
-- The calendar shows one event, not a list.
 - Maps on the person and device tracker widgets need an internet connection the first time an area is shown. Map data comes from OpenFreeMap and AWS Terrain Tiles.

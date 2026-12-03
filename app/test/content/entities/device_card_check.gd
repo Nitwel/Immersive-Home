@@ -195,3 +195,12 @@ func _check_readings():
 	var away = CardEntities.orb_look("person.ann", {"state": "not_home", "attributes": {}})
 	_check(home.color == CardEntities.SAFE_COLOR and work.color == CardEntities.COOL_COLOR and away.look == CardEntities.Look.OFF,
 		"a person is ringed green at home, blue at a zone, plain away")
+	var dentist = {"state": "on", "attributes": {"message": "Dentist", "start_time": "2026-12-04 14:00:00", "end_time": "2026-12-04 15:30:00"}}
+	_check(CardEntities.value_text("calendar.family", dentist) == "Dentist · now", "a calendar says what's on now")
+	_check(CardEntities.value_text("todo.shopping", {"state": "3", "attributes": {}}) == "3 left", "a list says how much is left")
+	var fired = Time.get_datetime_string_from_unix_time(int(Time.get_unix_time_from_system()) - 30) + "+00:00"
+	_check(CardEntities.value_text("event.bell", {"state": fired, "attributes": {"event_type": "ring"}}) == "just now", "an event says when it fired")
+	_check(CardEntities.event_name("double_press") == "Double press" and CardEntities.event_name("ring") == "Rang", "events read as what happened")
+	var update = {"state": "on", "attributes": {"in_progress": false}}
+	_check(CardEntities.shortcut("update.box", update) == ["install", {}], "an update's bubble installs it")
+	_check(CardEntities.shortcut("update.box", {"state": "on", "attributes": {"in_progress": true}}).is_empty(), "but not while it installs")

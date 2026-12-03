@@ -19,6 +19,7 @@ const SensorScript = preload ("../sensor/sensor.gd")
 const WeatherScript = preload ("../weather/weather.gd")
 const PersonScript = preload ("../person/person.gd")
 const CameraFrame = preload ("../camera/camera_frame.gd")
+const CalendarScript = preload ("../calendar/calendar.gd")
 
 ## Holding the orb at least this long brings the touch panel to the user.
 const HOLD_TIME = 0.5
@@ -161,7 +162,8 @@ class View extends Node3D:
 		button.on_button_down.connect(func(): pressed_at[0] = Time.get_ticks_msec() / 1000.0)
 		button.on_button_up.connect(func():
 			var held = Time.get_ticks_msec() / 1000.0 - pressed_at[0]
-			if main != null && held < HOLD_TIME && CardEntities.has_shortcut(main.id):
+			# An update is installed from its bubble only, never by pressing the orb
+			if main != null && held < HOLD_TIME && CardEntities.has_shortcut(main.id) && CardEntities.domain_of(main.id) != "update":
 				card.run_shortcut(main.id)
 			else:
 				card.summon()
@@ -170,6 +172,30 @@ class View extends Node3D:
 		var ring = orb_ring(parent, ORB_SIZE * 1.3, at + Vector3(0, 0, ORB_SIZE * 0.3 + 0.001))
 		var panel: Panel3D = button.get_node("Body/Panel3D")
 		var animations = {"pulse": null, "spin": null}
+
+		# An update waiting is a small badge on the device it belongs to
+		var badge = UI.glass(parent, Vector2(0.022, 0.022))
+		badge.corner_radius = 0.011
+		badge.fill = CardEntities.SAFE_COLOR
+		badge.fill_border = Color(0.08, 0.09, 0.1, 0.9)
+		badge.border = 2.0
+		badge.material_override.render_priority = 13
+		badge.position = at + Vector3(ORB_SIZE * 0.4, ORB_SIZE * 0.4, ORB_SIZE * 0.3 + 0.004)
+		var badge_icon = label(badge, "arrow_upward", 13, Vector3(0, 0, 0.001), HORIZONTAL_ALIGNMENT_CENTER, true)
+		badge_icon.modulate = UI.ON_ACCENT
+		badge_icon.render_priority = 16
+		_refreshers.append(func(): badge.visible = !pending_updates().is_empty())
+
+		# A fired event sends ripples out of the orb
+		var last_fired = [null]
+		if main != null && CardEntities.domain_of(main.id) == "event":
+			_refreshers.append(func():
+				var fired = CardEntities.state_of(state(main.id))
+				var unix = UI.parse_timestamp(fired)
+				if last_fired[0] != null and fired != last_fired[0] and unix >= 0 and Time.get_unix_time_from_system() - unix < 10:
+					ripple(parent, at)
+				last_fired[0] = fired
+			)
 
 		var update = func():
 			var main_state = state(main.id) if main != null else null
@@ -182,6 +208,25 @@ class View extends Node3D:
 		if main != null && CardEntities.domain_of(main.id) == "timer":
 			_tickers.append(func(): ring.material_override.set_shader_parameter("progress", CardEntities.orb_look(main.id, state(main.id)).progress))
 		return button
+
+	## The device's updates waiting to be installed.
+	func pending_updates() -> Array:
+		return card.get_children_data().filter(func(child): return CardEntities.domain_of(child.id) == "update" \
+			and CardEntities.state_of(state(child.id)) == "on")
+
+	## Three rings growing out of the orb and fading, for an event that just fired.
+	func ripple(parent: Node3D, at: Vector3):
+		for i in 3:
+			var ring = orb_ring(parent, ORB_SIZE * 1.3, at + Vector3(0, 0, -0.001))
+			var material: ShaderMaterial = ring.material_override
+			material.set_shader_parameter("ring_color", Color(CardEntities.ON_COLOR, 0.0))
+			material.set_shader_parameter("inner", 0.9)
+			var tween = ring.create_tween()
+			tween.tween_interval(i * 0.45)
+			tween.tween_callback(func(): material.set_shader_parameter("ring_color", CardEntities.ON_COLOR))
+			tween.tween_property(ring, "scale", Vector3.ONE * 2.4, 1.4).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+			tween.parallel().tween_method(func(alpha): material.set_shader_parameter("ring_color", Color(CardEntities.ON_COLOR, alpha)), 0.9, 0.0, 1.4)
+			tween.tween_callback(ring.queue_free)
 
 	## A ring of [param diameter] drawn by orb_ring.gdshader.
 	func orb_ring(parent: Node3D, diameter: float, at: Vector3) -> MeshInstance3D:
@@ -325,6 +370,10 @@ class Shortcuts extends View:
 		# The main entity's own value, which the orb's press can't set
 		if parts.main != null && _adjustable(parts.main.id):
 			items.push_front(parts.main)
+		# An update waiting: install is its bubble, wherever the update entity sits
+		for pending in pending_updates():
+			if !items.has(pending):
+				items.push_front(pending)
 		var hidden = 0
 		if items.size() > MAX_BUBBLES:
 			hidden = items.size() - (MAX_BUBBLES - 1)
@@ -378,11 +427,65 @@ class Shortcuts extends View:
 			var caption = floating_label(_content, 14, Vector3(0, top - 0.012, 0.01))
 			_show_forecast(id, info, caption)
 			return 0.026
+		var updates = pending_updates()
+		if !updates.is_empty():
+			var attributes = CardEntities.attributes_of(state(updates[0].id))
+			var caption = floating_label(_content, 14, Vector3(0, top - 0.012, 0.01))
+			var versions = "%s → %s" % [attributes.get("installed_version", "?"), attributes.get("latest_version", "?")]
+			caption.text = "Update available · " + versions
+			caption.modulate = CardEntities.SAFE_COLOR
+			return 0.026
+		if domain == "event" and info != null:
+			var caption = floating_label(_content, 14, Vector3(0, top - 0.012, 0.01))
+			_refreshers.append(func():
+				var event_info = state(id)
+				var fired = UI.parse_timestamp(CardEntities.state_of(event_info))
+				var type = CardEntities.attributes_of(event_info).get("event_type")
+				caption.text = "%s · %s" % [CardEntities.event_name(type), CardEntities.when_text(fired)] if fired >= 0 and type != null else "Nothing yet"
+			)
+			return 0.026
+		if domain == "calendar" and !CardEntities.is_unavailable(info):
+			var caption = floating_label(_content, 14, Vector3(0, top - 0.012, 0.01))
+			_show_agenda(id, caption)
+			return 0.026
+		if domain == "todo" and !CardEntities.is_unavailable(info):
+			var caption = floating_label(_content, 14, Vector3(0, top - 0.012, 0.01))
+			_show_next_items(id, caption)
+			return 0.026
 		if domain in ["person", "device_tracker"] and info != null:
 			var caption = floating_label(_content, 14, Vector3(0, top - 0.012, 0.01))
 			_show_whereabouts(id, info, caption)
 			return 0.026
 		return 0.0
+
+	## "Dentist · until 15:30 · next Dinner with Bob at 19:00": the rest of today in a line.
+	static func _show_agenda(id: String, caption: Label3D):
+		var now = Time.get_unix_time_from_system()
+		var range_iso = CalendarScript.agenda_range(now)
+		var events = await HomeApi.get_calendar_events(id, range_iso[0], range_iso[1])
+		if !is_instance_valid(caption):
+			return
+		var today = CalendarScript.upcoming(events, now).filter(func(event): return UI.format_day(maxi(event.from, int(now))) == "Today")
+		# What runs and what's next first; all-day ones only when nothing else is on
+		var timed = today.filter(func(event): return !event.all_day)
+		today = timed if !timed.is_empty() else today
+		var parts = []
+		for event in today.slice(0, 2):
+			if event.from <= now and !event.all_day:
+				parts.append("%s · until %s" % [event.summary, UI.format_clock(event.to)])
+			elif event.all_day:
+				parts.append("%s all day" % event.summary)
+			else:
+				parts.append(("next " if !parts.is_empty() else "") + "%s at %s" % [event.summary, UI.format_clock(event.from)])
+		caption.text = " · ".join(parts) if !parts.is_empty() else "Nothing more today"
+
+	## A list's next items in a line; nothing is ticked from afar.
+	static func _show_next_items(id: String, caption: Label3D):
+		var items = await HomeApi.get_todo_items(id)
+		if !is_instance_valid(caption):
+			return
+		var open = items.filter(func(item): return item.get("status") != "completed").map(func(item): return str(item.get("summary", "")))
+		caption.text = DeviceUtils.fit_text(" · ".join(open.slice(0, 3)), 14, 0.3) if !open.is_empty() else "All done"
 
 	static func _show_whereabouts(id: String, info, caption: Label3D):
 		var text = await PersonScript.whereabouts(id, info)

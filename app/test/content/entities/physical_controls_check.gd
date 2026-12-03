@@ -1,7 +1,8 @@
 extends Node3D
 ## Checks the physical controls of the entity widgets: the switch's rocker, and the
 ## knobs of the light (brightness), climate (setpoint), number, media player (volume), fan (speed), select, timer, cover (pull handle) lock (thumb-turn), push button and the alarm's keypad,
-## the reading cards (sensor, binary sensor, weather, air quality), the camera and the person. Runs against the simulated
+## the reading cards (sensor, binary sensor, weather, air quality), the camera, the person,
+## the to-do list, the update and the event. Runs against the simulated
 ## Home Assistant. Run headless:
 ##   godot --headless res://test/content/entities/physical_controls_check.tscn
 ## Prints a PASS or FAIL line per check and quits with the number of failures.
@@ -41,6 +42,11 @@ const STATES = {
 	"person.ann": {"state": "home", "attributes": {"friendly_name": "Ann", "device_trackers": ["device_tracker.ann_phone"]}},
 	"device_tracker.ann_phone": {"state": "home", "attributes": {"friendly_name": "Ann phone", "battery_level": 64}},
 	"sensor.ann_phone_area": {"state": "Kitchen", "attributes": {}},
+	"todo.groceries": {"state": "2", "attributes": {"friendly_name": "Groceries", "_items": [
+		{"uid": "a", "summary": "Milk", "status": "needs_action"}, {"uid": "b", "summary": "Basil", "status": "needs_action"}]}},
+	"update.box": {"state": "on", "attributes": {"friendly_name": "Box", "installed_version": "1.0", "latest_version": "1.1",
+		"release_summary": "Faster.", "supported_features": 5, "in_progress": false}},
+	"event.bell": {"state": "unknown", "attributes": {"friendly_name": "Bell", "event_types": ["ring"]}},
 }
 
 var _failures := 0
@@ -78,6 +84,7 @@ func _ready():
 	await _check_counter()
 	await _check_readings()
 	await _check_camera_and_person()
+	await _check_lists_and_updates()
 
 	print("%d failures" % _failures)
 	get_tree().quit(_failures)
@@ -487,4 +494,35 @@ func _check_camera_and_person():
 		"a person shows the room, since when and the phone: %s" % [texts])
 	_check(ann.zone_chip.fill.is_equal_approx(Color(ann.HOME_COLOR, 0.18)), "and a green Home chip")
 	for node in [cam, ann]:
+		node.queue_free()
+
+func _check_lists_and_updates():
+	var list = await _spawn("todo.groceries")
+	await get_tree().process_frame
+	_check(list.left_label.text == "2 left" and list.rows[0][1].text == "Milk", "a list shows what's left: %s, %s" % [list.left_label.text, list.rows[0][1].text])
+	calls.clear()
+	list.rows[0][0].on_button_up.emit()
+	_check(calls.size() == 1 and calls[0][1] == "update" and calls[0][2] == {"item": "a", "status": "completed"}, "touching a box ticks the item off: %s" % [calls])
+	for i in 3:
+		await get_tree().process_frame
+	_check(list.left_label.text == "1 left", "and one is left: %s" % list.left_label.text)
+	list.field.text = "Bread"
+	calls.clear()
+	list.add_key.on_button_up.emit()
+	_check(calls.size() == 1 and calls[0][1] == "add" and calls[0][2] == {"item": "Bread"} and list.field.text == "", "Add puts the typed item on the list")
+
+	var box = await _spawn("update.box")
+	calls.clear()
+	box.install_key.on_button_up.emit()
+	_check(calls.size() == 1 and calls[0][1] == "install", "Install installs")
+	mock.update_entity("update.box", "on", {"in_progress": true, "update_percentage": 30})
+	_check(box.progress_track.visible and not box.install_key.visible and box.progress_label.text == "Installing… 30 %",
+		"while installing the key becomes the progress: %s" % box.progress_label.text)
+
+	var bell = await _spawn("event.bell")
+	_check(bell.last_label.text == "Nothing yet", "an event that never fired says so")
+	mock.update_entity("event.bell", Time.get_datetime_string_from_unix_time(int(Time.get_unix_time_from_system())) + "+00:00", {"event_type": "ring"})
+	_check(bell.last_label.text == "Rang" and bell.ago_label.text == "just now", "a ring shows: %s %s" % [bell.last_label.text, bell.ago_label.text])
+
+	for node in [list, box, bell]:
 		node.queue_free()

@@ -5,6 +5,7 @@ extends RefCounted
 ## card's stages and the tests share them.
 
 const DeviceUtils = preload ("res://content/ui/menu/edit/device_utils.gd")
+const UI = preload ("../entity_ui.gd")
 
 const ON_COLOR = Color(1.0, 0.78, 0.3)
 const OFF_COLOR = Color(1, 1, 1, 0.85)
@@ -67,6 +68,45 @@ const BINARY_MEANINGS = {
 	"power": ["Power", "No power"], "light": ["Light", "Dark"], "heat": ["Hot", "Normal"], "cold": ["Cold", "Normal"],
 	"running": ["Running", "Stopped"], "update": ["Update", "Up to date"],
 }
+
+## "Pressed", "Double press", "Rang": an event type as something that happened.
+static func event_name(event_type) -> String:
+	var type = str(event_type)
+	match type:
+		"press", "single_press", "pressed", "short_release", "initial_press": return "Pressed"
+		"ring": return "Rang"
+		"motion": return "Motion"
+	if type == "":
+		return "Fired"
+	var words = type.replace("_", " ")
+	return words.substr(0, 1).to_upper() + words.substr(1)
+
+## "just now", "5 min ago", "14:02" today, else "Yesterday" or the day.
+static func when_text(unix: int) -> String:
+	var age = Time.get_unix_time_from_system() - unix
+	if age < 120:
+		return "just now"
+	if age < 3600:
+		return UI.format_relative(unix)
+	var day = UI.format_day(unix)
+	return UI.format_clock(unix) if day == "Today" else day
+
+## The calendar's event in a few words: "Dentist · now", "Dinner at 19:00",
+## "Holidays Fri 24 Dec", or "" without one.
+static func calendar_text(state_info) -> String:
+	var attributes = attributes_of(state_info)
+	var message = attributes.get("message")
+	if message == null or str(message) == "":
+		return ""
+	if state_of(state_info) == "on":
+		return "%s · now" % message
+	var start = UI.parse_timestamp(attributes.get("start_time"))
+	if start < 0:
+		return str(message)
+	var day = UI.format_day(start)
+	if attributes.get("all_day") == true:
+		return "%s %s" % [message, day.to_lower() if day in ["Today", "Tomorrow"] else day]
+	return "%s at %s" % [message, UI.format_clock(start)] if day == "Today" else "%s %s" % [message, day]
 
 ## The colour a sensor's value is drawn in, by device class.
 const SENSOR_COLORS = {
@@ -213,6 +253,20 @@ static func value_text(entity_id: String, state_info) -> String:
 		return "%d°" % roundi(float(temperature)) if temperature != null else weather_name(state_of(state_info))
 	if domain_of(entity_id) == "air_quality" && air_quality_index(state_info) >= 0:
 		return "AQI %d" % air_quality_index(state_info)
+	if !is_unavailable(state_info) or domain_of(entity_id) == "event":
+		match domain_of(entity_id):
+			"event":
+				var fired = UI.parse_timestamp(state_of(state_info))
+				return when_text(fired) if fired >= 0 else "Nothing yet"
+			"calendar":
+				return calendar_text(state_info)
+			"todo":
+				var left = state_of(state_info)
+				if left.is_valid_int():
+					return "All done" if int(left) == 0 else "%s left" % left
+			"update":
+				if state_of(state_info) == "on":
+					return "Install"
 	if domain_of(entity_id) == "sensor":
 		var state = state_of(state_info)
 		if state.is_valid_float() && !state.is_valid_int():
@@ -261,12 +315,30 @@ static func shortcut(entity_id: String, state_info) -> Array:
 				return ["pause", {}]
 			if state in ["paused", "idle", "on"]:
 				return ["play", {}]
+		"update":
+			# Only from a bubble: the orb's press never installs
+			if state == "on" and update_progress(state_info) == null:
+				return ["install", {}]
 	return []
+
+## Percent installed, -1 while installing without progress, null when not installing.
+static func update_progress(state_info):
+	var attributes = attributes_of(state_info)
+	var in_progress = attributes.get("in_progress")
+	var percentage = attributes.get("update_percentage")
+	# Older Home Assistant versions sent the percentage in in_progress
+	if percentage == null and (in_progress is int or in_progress is float):
+		percentage = in_progress
+	if percentage != null:
+		return float(percentage)
+	if in_progress == true:
+		return -1.0
+	return null
 
 ## Whether the entity has a shortcut at all, whatever its current state.
 static func has_shortcut(entity_id: String) -> bool:
 	var domain = domain_of(entity_id)
-	return domain in TOGGLE_DOMAINS || domain in PRESS_DOMAINS || domain in ["cover", "media_player"]
+	return domain in TOGGLE_DOMAINS || domain in PRESS_DOMAINS || domain in ["cover", "media_player", "update"]
 
 ## The slider the entity gets within reach, or {} for none:
 ## {min, max, step, value, unit}. slider_call() turns a value into the call to make.
@@ -454,6 +526,15 @@ static func orb_look(entity_id: String, state_info) -> Dictionary:
 				lit.call(SAFE_COLOR)
 			elif state != "not_home":
 				lit.call(COOL_COLOR)
+		"update":
+			if state == "on":
+				lit.call(SAFE_COLOR)
+		"calendar":
+			if state == "on":
+				lit.call(ON_COLOR)
+		"todo":
+			if state.is_valid_int() and int(state) > 0:
+				lit.call(ON_COLOR)
 		"weather":
 			lit.call(weather_color(state))
 		"air_quality":

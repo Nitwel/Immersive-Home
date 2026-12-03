@@ -283,6 +283,15 @@ func get_forecast(entity_id: String, type: String) -> Array:
 	var forecast = await api.get_forecast(entity_id, type)
 	return forecast if forecast is Array else []
 
+## Events of a calendar between [param start] and [param end] (ISO times):
+## [{summary, start, end, location?}]. Empty when the adapter can't list them.
+func get_calendar_events(entity_id: String, start: String, end: String) -> Array:
+	if has_connected() == false||api.has_method("get_calendar_events") == false:
+		return []
+
+	var events = await api.get_calendar_events(entity_id, start, end)
+	return events if events is Array else []
+
 ## Ids of all entities in [param domains], e.g. ["person", "device_tracker"].
 func get_entity_ids(domains: Array) -> Array:
 	if has_connected() == false||api.has_method("get_entity_ids") == false:

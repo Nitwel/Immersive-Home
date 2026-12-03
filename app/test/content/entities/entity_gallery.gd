@@ -276,12 +276,18 @@ func _initial_states() -> Dictionary:
 			"friendly_name": "Home Assistant Core Update", "title": "Home Assistant Core", "installed_version": "2026.10.4",
 			"latest_version": "2026.11.2", "in_progress": false, "update_percentage": null,
 			"release_summary": "Fixes for the energy dashboard and faster startup.", "supported_features": 29}},
+		"update.coffee_firmware_new": {"state": "on", "attributes": {"friendly_name": "Coffee Machine Firmware", "title": "Coffee machine firmware",
+			"installed_version": "1.4.2", "latest_version": "1.5.0", "in_progress": false, "supported_features": 5,
+			"release_summary": "Brews a second cup faster and fixes the descaling reminder."}},
+		"update.installing": {"state": "on", "attributes": {"friendly_name": "Hue bridge", "installed_version": "1.62", "latest_version": "1.64",
+			"in_progress": true, "update_percentage": 45, "supported_features": 5}},
 		"update.firmware": {"state": "off", "attributes": {
 			"friendly_name": "Bulb firmware", "installed_version": "1.4.2", "latest_version": "1.4.2", "in_progress": false,
 			"supported_features": 5}},
 
-		"event.doorbell": {"state": _iso(now - 300), "attributes": {
-			"friendly_name": "Front doorbell", "device_class": "doorbell", "event_type": "ring", "event_types": ["ring"]}},
+		"event.doorbell": {"state": _iso(now - 40), "attributes": {
+			"friendly_name": "Front doorbell", "device_class": "doorbell", "event_type": "ring", "event_types": ["ring"],
+			"_history": [["ring", 3 * 3600], ["ring", 26 * 3600], ["ring", 30 * 3600]]}},
 		"event.remote": {"state": _iso(now - 7200), "attributes": {
 			"friendly_name": "Living room remote", "device_class": "button", "event_type": "double_press",
 			"event_types": ["single_press", "double_press", "long_press"]}},
@@ -297,7 +303,13 @@ func _initial_states() -> Dictionary:
 
 		"calendar.family": {"state": "on", "attributes": {
 			"friendly_name": "Family", "message": "Dentist appointment", "all_day": false,
-			"start_time": _local(now - 1200), "end_time": _local(now + 2400), "location": "Main Street 12"}},
+			"start_time": _local(now - 1200), "end_time": _local(now + 2400), "location": "Main Street 12",
+			"_events": [
+				{"summary": "Bin day", "start": _local(now).substr(0, 10), "end": _local(now + 86400).substr(0, 10)},
+				{"summary": "Dentist appointment", "start": _iso(now - 1200), "end": _iso(now + 2400), "location": "Main Street 12"},
+				{"summary": "Dinner with Bob", "start": _iso(now + 5 * 3600), "end": _iso(now + 7 * 3600)},
+				{"summary": "Car service", "start": _iso(now + 30 * 3600), "end": _iso(now + 32 * 3600), "location": "Garage Weber"},
+			]}},
 		"calendar.holidays": {"state": "off", "attributes": {
 			"friendly_name": "Holidays", "message": "Christmas Eve", "all_day": true,
 			"start_time": "2026-12-24 00:00:00", "end_time": "2026-12-25 00:00:00"}},
@@ -397,7 +409,7 @@ func _build_gallery():
 	_entity_cell("Humidifier", [["On with modes", "humidifier.bedroom"], ["Off, no modes", "humidifier.basement"]])
 	_entity_cell("Water heater", [["Operation modes", "water_heater.boiler"], ["No mode list", "water_heater.simple"]])
 	_entity_cell("Sun and zones", [["sun", "sun.sun"], ["zone", "zone.home"], ["Empty zone", "zone.work"]])
-	_entity_cell("Update", [["Available", "update.core"], ["Up to date", "update.firmware"]])
+	_entity_cell("Update", [["Available", "update.core"], ["Firmware", "update.coffee_firmware_new"], ["Installing", "update.installing"], ["Up to date", "update.firmware"]])
 	_entity_cell("Event", [["Doorbell", "event.doorbell"], ["Remote", "event.remote"], ["Never fired", "event.never"]])
 	_entity_cell("Image", [["Picture", "image.badge"], ["No picture", "image.missing"]])
 	_entity_cell("Air quality", [["Outside", "air_quality.outside"]])
@@ -448,6 +460,18 @@ func _build_gallery():
 		["Phone at work: far", "device_card.phone_orb", false, null, {"title": "Work phone", "icon": "location_on", "preview_stage": 0, "children": [{"id": "device_tracker.work_phone"}]}],
 		["Garden camera: far", "device_card.garden_orb", false, null, garden.merged({"preview_stage": 0})],
 		["Garden camera: pointed at", "device_card.garden_shortcuts", false, null, garden.merged({"preview_stage": 1})],
+	])
+	var coffee = {"title": "Coffee Machine", "icon": "coffee", "children": [{"id": "switch.coffee_machine"}, {"id": "sensor.coffee_machine_power"},
+		{"id": "update.coffee_firmware_new", "category": "diagnostic"}]}
+	_entity_cell("Updates, events and lists from afar", [
+		["Update waiting: far", "device_card.coffee_orb", false, null, coffee.merged({"preview_stage": 0})],
+		["Update waiting: pointed at", "device_card.coffee_shortcuts", false, null, coffee.merged({"preview_stage": 1})],
+		["Doorbell: far", "device_card.bell_orb", false, null, {"title": "Doorbell", "icon": "notifications", "preview_stage": 0, "children": [{"id": "event.doorbell"}]}],
+		["Doorbell: pointed at", "device_card.bell_shortcuts", false, null, {"title": "Doorbell", "icon": "notifications", "preview_stage": 1, "children": [{"id": "event.doorbell"}]}],
+		["Calendar: far", "device_card.family_orb", false, null, {"title": "Family", "icon": "calendar_month", "preview_stage": 0, "children": [{"id": "calendar.family"}]}],
+		["Calendar: pointed at", "device_card.family_shortcuts", false, null, {"title": "Family", "icon": "calendar_month", "preview_stage": 1, "children": [{"id": "calendar.family"}]}],
+		["List: far", "device_card.shopping_orb", false, null, {"title": "Shopping", "icon": "checklist", "preview_stage": 0, "children": [{"id": "todo.shopping"}]}],
+		["List: pointed at", "device_card.shopping_shortcuts", false, null, {"title": "Shopping", "icon": "checklist", "preview_stage": 1, "children": [{"id": "todo.shopping"}]}],
 	])
 	_entity_cell("Sensors from afar", [
 		["Climate sensor: far", "device_card.climate_orb", false, null, climate_sensor.merged({"preview_stage": 0})],

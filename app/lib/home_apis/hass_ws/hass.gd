@@ -209,6 +209,8 @@ const SERVICES = {
 		"operation_mode": "set_operation_mode"},
 	"update": {"install": "install", "skip": "skip"},
 	"camera": {"snapshot": "snapshot"},
+	# item: the uid or summary of the item, status: needs_action / completed
+	"todo": {"add": "add_item", "update": "update_item"},
 }
 
 ## Domains whose widgets send the new value itself as the state. The value is passed
@@ -355,6 +357,25 @@ func get_forecast(entity_id: String, type: String) -> Array:
 	var attributes = entities.get(entity_id, {}).get("attributes", {})
 	var old = attributes.get("forecast") if attributes is Dictionary else null
 	return old if old is Array else []
+
+## Events of a calendar between [param start] and [param end] (ISO times), oldest
+## first: [{summary, start, end, location?, description?}]. All-day events have dates
+## ("2026-12-24") as start and end.
+func get_calendar_events(entity_id: String, start: String, end: String) -> Array:
+	var response = await connection.send_request_packet({
+		"type": "call_service",
+		"domain": "calendar",
+		"service": "get_events",
+		"service_data": {"start_date_time": start, "end_date_time": end},
+		"target": {"entity_id": entity_id},
+		"return_response": true,
+	})
+	if response.status != Promise.Status.RESOLVED or response.payload.get("success") != true:
+		return []
+	var result = response.payload.get("result")
+	var calendars = result.get("response", {}) if result is Dictionary else {}
+	var events = calendars.get(entity_id, {}).get("events") if calendars is Dictionary else null
+	return events if events is Array else []
 
 ## Ids of all known entities in [param domains].
 func get_entity_ids(domains: Array) -> Array:
