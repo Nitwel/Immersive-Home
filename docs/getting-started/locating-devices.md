@@ -79,6 +79,40 @@ Every tracked device then shows as a small dot at chest height, with a shaded ci
 
 If you carry a tracked phone yourself, its dot follows you around. That's a quick way to check how accurate the tracking is in each room.
 
+## Using Rooms in Automations
+
+Every tracked device gets a **Room** sensor in Home Assistant, for example `sensor.nils_phone_room`. You find it on the device's page, next to Bermuda's sensors. Its state is the device's most likely room, the room name you gave it in the app. It changes when the dot changes room.
+
+| Attribute | |
+|---|---|
+| `probability` | How likely the device is in that room, in percent. |
+| `rooms` | The probability of every room it could be in, in percent. |
+| `x`, `z` | Where it is in the floor plan, in meters. |
+| `radius` | How unsure the position is, in meters: the shaded circle. |
+| `area` | The Home Assistant area of the room, see [Rooms and Areas](/vendor-integration/home-assistant#rooms-and-areas). |
+| `zones` | The names of the [zones](/vendor-integration/home-assistant#zones) the device is in. |
+
+The sensor is **unknown** while no scanner hears the device, and when it is outside every room. It is **unavailable** when the device isn't tracked anymore, for example when its "Distance to …" sensors were turned off. Only the room and its probability are kept in the history, the position changes too often.
+
+For an automation that shouldn't react to a dot briefly passing through a room, add a `for:` to its trigger, or a condition on `probability`:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: sensor.nils_phone_room
+    to: Kitchen
+    for: "00:00:30"
+conditions:
+  - condition: numeric_state
+    entity_id: sensor.nils_phone_room
+    attribute: probability
+    above: 60
+```
+
+Every room also gets **Occupancy** and **People** sensors, which count the people mmWave sensors see too. See [Rooms and Areas](/vendor-integration/home-assistant#rooms-and-areas).
+
+For places smaller than a room, like the couch or the desk, draw [zones](/vendor-integration/home-assistant#zones) on the floor plan in Home Assistant. They get the same sensors, and fire an event when a device enters or leaves them.
+
 ## mmWave Sensors
 
 mmWave presence sensors make the positions more reliable, and some can find people who don't carry a tracked phone. Place them like the Bluetooth scanners: put the sensor's device in your rooms, where the sensor really is, or use the device card's **Not at this card** marker. Immersive Home picks them up by their entities:
@@ -108,7 +142,16 @@ If the grey dots of an LD2450 appear mirrored, left and right swapped, the senso
 
 ## Checking the Setup
 
-Turn on **Debug tracking** in a floor plan card's options (or `debug: true` in its YAML) to see what the tracking works with. Below the plan, a checklist tells:
+Common setup problems show up in Home Assistant under **Settings → Repairs**, and disappear once they're fixed:
+
+- none of Bermuda's "Distance to …" sensors are turned on,
+- a tracked device has its "Distance to …" sensors turned off for some placed scanners,
+- scanners Bermuda measures to that aren't placed in your rooms, or whose name matches no device,
+- a floor plan with several rooms but no doors.
+
+They're only shown when Bermuda is set up and your floor plan has rooms. If you don't want to fix one, for example a scanner in the garage you left out on purpose, ignore it in the repair's menu.
+
+To see what the tracking works with, open the **Setup check** tab of the [Immersive Home page](/vendor-integration/home-assistant#the-immersive-home-page) in the sidebar. You can also turn on **Debug tracking** in a floor plan card's options (or `debug: true` in its YAML), which shows the same below the plan. A checklist tells:
 
 - whether the floor plan and the rooms are there,
 - how many Bermuda scanners and mmWave sensors were found,
@@ -122,7 +165,7 @@ Then, updated every second:
 - the mmWave sensors, whether they sense someone and how they are mounted,
 - each device's room, how unsure its position is, whether an mmWave sensor sees it, and how far its dot lags behind the newest estimate.
 
-The 2D card also draws it on the plan:
+The page and the 2D card also draw it on the plan:
 
 - **Black squares:** the scanners. Around each one, a dashed circle per device at the distance Bermuda reports. Where the circles of a device meet is where the distances point to.
 - **Small dots:** each device's guesses, in its color. Spread out means unsure.
@@ -135,7 +178,7 @@ A scanner whose circles are always too big or too small is placed wrong, or its 
 
 ## Troubleshooting
 
-**No dots at all.** Turn on the debug view, its checklist shows what's missing. Make sure the "Distance to …" sensors are turned on and that their names end with the scanner's device name. Check that at least one scanner is placed in your rooms, that the tracked device is in range, and that the Immersive Home integration is up to date. With debug logging for `custom_components.immersive_home`, it logs how many devices and scanners it found.
+**No dots at all.** Open the Setup check, its checklist shows what's missing. Make sure the "Distance to …" sensors are turned on and that their names end with the scanner's device name. Check that at least one scanner is placed in your rooms, that the tracked device is in range, and that the Immersive Home integration is up to date. With debug logging for `custom_components.immersive_home`, it logs how many devices and scanners it found.
 
 **Dots jump between rooms.** Add a scanner to the rooms involved, or move one so it hears only one of the rooms well.
 
@@ -154,6 +197,7 @@ The dot is the average of the guesses. The circle is how far they spread, and th
 
 ## Limitations
 
-- Positions are shown on the floor plan cards and in the headset, but there are no Home Assistant entities for them yet, so they can't be used in automations.
+- People only an mmWave sensor sees (the grey **Someone** dots) have no sensors of their own, they only count in the People sensors of rooms and zones, and fire no zone events.
 - One floor only.
+- Bluetooth alone places a device to 1–2 m, too coarse for small zones. See [How small can a zone be?](/vendor-integration/home-assistant#zone-sensors-and-events)
 - mmWave sensors don't know who they see. Two people standing close together can be mixed up until they move apart.

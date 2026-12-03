@@ -143,7 +143,7 @@ const TRACKED_HEIGHT = 1.2;
  * The debug view's panel: what the tracking found, as a checklist, then what each
  * sensor reads and where each device is, live. `data` is Tracking.debug_data.
  */
-const debugPanelHtml = (data) => {
+const debugPanelHtml = (data, where = "On the 2D card") => {
   if (!data) return `<div class="debug-title">Tracking debug</div><div class="debug-note">Loading…</div>`;
   if (data.error) return `<div class="debug-title">Tracking debug</div><div class="debug-note">${escapeHtml(data.error)}</div>`;
 
@@ -219,7 +219,7 @@ const debugPanelHtml = (data) => {
     ${scannerTable}${mmwaveTable}${deviceTable}
     ${someone ? `<div class="debug-note">${someone} ${someone === 1 ? "person" : "people"} seen by mmWave sensors without a tracked device</div>` : ""}
     <div class="debug-note">${time ? `Updated ${escapeHtml(time)}, every second` : "No update yet: nothing to track"}.
-      ${data.scanners ? "On the 2D card: squares are scanners with a circle per device at the distance Bermuda reports, small dots each device's guesses, the hollow ring its newest estimate." : ""}</div>`;
+      ${data.scanners ? `${where}: squares are scanners with a circle per device at the distance Bermuda reports, small dots each device's guesses, the hollow ring its newest estimate.` : ""}</div>`;
 };
 
 const escapeHtml = (text) =>
@@ -318,6 +318,51 @@ const labelPosition = (points, obstacles) => {
   }
   return best;
 };
+
+/**
+ * Zones drawn on the floor plan in the Immersive Home panel (zones.py), as SVG in
+ * floor coordinates: [{id, name, polygon: [[x, z], ...]}], `presence` {zone id:
+ * {people, names, occupied}}. Names stay upright whatever `angle` the plan is turned
+ * by, `size` is their height in meters.
+ */
+const zonesSvg = (zones, presence, angle, size = 0.22, selected = null) =>
+  (zones || [])
+    .filter((zone) => Array.isArray(zone.polygon) && zone.polygon.length >= 3)
+    .map((zone) => {
+      const occupied = presence?.[zone.id]?.occupied ? " occupied" : "";
+      const chosen = zone.id === selected ? " selected" : "";
+      const [cx, cz] = centroid(zone.polygon);
+      return `<g class="zone${occupied}${chosen}" data-zone="${escapeHtml(zone.id)}">
+        <polygon points="${svgPoints(zone.polygon)}"></polygon>
+        <text transform="translate(${Number(cx).toFixed(3)} ${Number(cz).toFixed(3)}) rotate(${-Number(angle)})"
+          style="font-size: ${Number(size).toFixed(3)}px">${escapeHtml(zone.name)}</text>
+      </g>`;
+    })
+    .join("");
+
+const ZONE_STYLES = `
+  .zone polygon {
+    fill: var(--accent-color, #ff9800);
+    fill-opacity: 0.08;
+    stroke: var(--accent-color, #ff9800);
+    stroke-width: 1.5px;
+    stroke-dasharray: 5 3;
+    vector-effect: non-scaling-stroke;
+    transition: fill-opacity 0.3s;
+  }
+  .zone.occupied polygon { fill-opacity: 0.3; stroke-dasharray: none; }
+  .zone text {
+    text-anchor: middle;
+    dominant-baseline: middle;
+    fill: var(--accent-color, #ff9800);
+    font-weight: 500;
+    paint-order: stroke;
+    stroke: var(--card-background-color, #fff);
+    stroke-width: 3px;
+    vector-effect: non-scaling-stroke;
+    pointer-events: none;
+  }
+`;
 
 const isUnavailable = (stateObj) =>
   !stateObj || stateObj.state === "unavailable" || stateObj.state === "unknown";
@@ -499,6 +544,89 @@ const spreadOut = (nodes, width, height) => {
 };
 
 /** Subscription, messages, entity markers and headsets, shared by the 2D and 3D card. */
+/**
+ * The debug view on the plan as SVG, in floor coordinates, for a layer turned by
+ * `angle`: mmWave coverage and what the sensors see, each scanner with a circle per
+ * device at the distance Bermuda reports, each device's particles and newest
+ * estimate. `data` is Tracking.debug_data, `rooms` the floor plan's rooms.
+ */
+const debugSvg = (data, rooms, angle) => {
+  const f = (n) => Number(n).toFixed(3);
+  const corners = rooms.flatMap((room) => room.polygon);
+  const margin = 0.6;
+  const [minX, maxX] = [Math.min(...corners.map((p) => p[0])) - margin, Math.max(...corners.map((p) => p[0])) + margin];
+  const [minZ, maxZ] = [Math.min(...corners.map((p) => p[1])) - margin, Math.max(...corners.map((p) => p[1])) + margin];
+
+  // The sensors don't see through walls: their areas are cut to the rooms. Nothing
+  // is drawn beyond the plan, the distance circles would reach over the card.
+  const id = Math.random().toString(36).slice(2, 8);
+  const clip = `debug-rooms-${id}`;
+  const parts = [
+    `<clipPath id="${clip}">${rooms.map((room) => `<polygon points="${svgPoints(room.polygon)}"></polygon>`).join("")}</clipPath>`,
+    `<clipPath id="debug-bounds-${id}"><rect x="${f(minX)}" y="${f(minZ)}" width="${f(maxX - minX)}" height="${f(maxZ - minZ)}"></rect></clipPath>`,
+    `<g clip-path="url(#debug-bounds-${id})">`,
+  ];
+
+  for (const sensor of data.mmwave || []) {
+    const [x, , z] = sensor.position;
+    const state = `debug-area ${sensor.state}" clip-path="url(#${clip})`;
+    if (sensor.facing) {
+      // The cone, its arc drawn as a polyline
+      const start = Math.atan2(sensor.facing[1], sensor.facing[0]) - sensor.half_angle * DEG;
+      const points = [[x, z]];
+      for (let i = 0; i <= 16; i++) {
+        const a = start + (2 * sensor.half_angle * DEG * i) / 16;
+        points.push([x + Math.cos(a) * sensor.reach, z + Math.sin(a) * sensor.reach]);
+      }
+      parts.push(`<polygon class="${state}" points="${svgPoints(points)}"></polygon>`);
+    } else {
+      parts.push(`<circle class="${state}" cx="${f(x)}" cy="${f(z)}" r="${f(sensor.reach)}"></circle>`);
+    }
+    parts.push(`<circle class="debug-mmwave" cx="${f(x)}" cy="${f(z)}" r="0.12"></circle>`);
+    for (const [dx, dz] of sensor.detections || []) {
+      parts.push(`<path class="debug-seen" d="M${f(dx - 0.15)} ${f(dz - 0.15)}L${f(dx + 0.15)} ${f(dz + 0.15)}M${f(dx - 0.15)} ${f(dz + 0.15)}L${f(dx + 0.15)} ${f(dz - 0.15)}"></path>`);
+    }
+  }
+
+  const estimates = data.estimates || {};
+  for (const scanner of data.scanners || []) {
+    const [x, y, z] = scanner.position;
+    // Bermuda's distance is in 3D, the device is carried at about 1 m.
+    const height = y - 1.0;
+    for (const [target, distance] of Object.entries(scanner.readings || {})) {
+      if (distance === null || distance === undefined) continue;
+      const radius = Math.sqrt(Math.max(distance * distance - height * height, 0.01));
+      parts.push(`<circle class="debug-distance" style="--tracked-color:${trackedColor(target)}" cx="${f(x)}" cy="${f(z)}" r="${f(radius)}"></circle>`);
+    }
+    parts.push(`<rect class="debug-scanner" x="${f(x - 0.13)}" y="${f(z - 0.13)}" width="0.26" height="0.26"></rect>`);
+  }
+
+  for (const [target, debug] of Object.entries(data.targets || {})) {
+    const color = trackedColor(target);
+    for (const [px, pz] of debug.particles || []) {
+      parts.push(`<circle class="debug-particle" style="--tracked-color:${color}" cx="${f(px)}" cy="${f(pz)}" r="0.05"></circle>`);
+    }
+    const estimate = estimates[target];
+    if (estimate) {
+      const [ex, ez] = estimate.position;
+      parts.push(`<circle class="debug-estimate" style="--tracked-color:${color}" cx="${f(ex)}" cy="${f(ez)}" r="0.22"></circle>`);
+      if (debug.matched) {
+        parts.push(`<line class="debug-match" style="--tracked-color:${color}" x1="${f(debug.matched[0])}" y1="${f(debug.matched[1])}" x2="${f(ex)}" y2="${f(ez)}"></line>`);
+      }
+    }
+  }
+
+  parts.push("</g>");
+
+  // Names upright, whatever the plan's rotation, and not cut off at the plan's edge
+  for (const sensor of [...(data.scanners || []), ...(data.mmwave || [])]) {
+    const [x, , z] = sensor.position;
+    parts.push(`<text class="debug-name" transform="translate(${f(x)} ${f(z)}) rotate(${-angle}) translate(0 -0.22)">${escapeHtml(sensor.name)}</text>`);
+  }
+
+  return parts.join("");
+};
+
 class FloorPlanCardBase extends HTMLElement {
   constructor() {
     super();
@@ -519,6 +647,10 @@ class FloorPlanCardBase extends HTMLElement {
     // The debug view of the tracking (config debug: true), see Tracking.debug_data
     this._debugData = null;
     this._debugUnsub = null;
+    // Zones drawn in the Immersive Home panel and who is in them, see zones.py
+    this._zones = [];
+    this._zonePresence = {};
+    this._zonesUnsub = null;
   }
 
   static getStubConfig() {
@@ -631,9 +763,34 @@ class FloorPlanCardBase extends HTMLElement {
     this._trackingUnsub.catch(() => {
       this._trackingUnsub = null;
     });
+
+    this._zonesUnsub = this._hass.connection.subscribeMessage(
+      (data) => {
+        this._zones = Array.isArray(data?.zones) ? data.zones : [];
+        this._zonePresence = data?.presence || {};
+        this._zonesChanged();
+      },
+      { type: "immersive_home/zones/subscribe" },
+    );
+    // Older integrations have no zones.
+    this._zonesUnsub.catch(() => {
+      this._zonesUnsub = null;
+    });
   }
 
+  /** The zones to draw, none when the card hides them. */
+  _shownZones() {
+    return this._config.show_zones === false ? [] : this._zones;
+  }
+
+  /** The zones or who is in them changed, implemented by the cards. */
+  _zonesChanged() {}
+
   _unsubscribe() {
+    if (this._zonesUnsub) {
+      this._zonesUnsub.then((unsub) => unsub()).catch(() => {});
+      this._zonesUnsub = null;
+    }
     if (this._trackingUnsub) {
       this._trackingUnsub.then((unsub) => unsub()).catch(() => {});
       this._trackingUnsub = null;
@@ -751,7 +908,7 @@ class FloorPlanCardBase extends HTMLElement {
 
     const debug = this._config.debug ? `<div class="debug-panel">${debugPanelHtml(this._debugData)}</div>` : "";
     root.innerHTML = `
-      <style>${BASE_STYLES}${this.constructor.styles || ""}</style>
+      <style>${BASE_STYLES}${ZONE_STYLES}${this.constructor.styles || ""}</style>
       <ha-card ${title ? `header="${escapeHtml(title)}"` : ""}>
         <div class="content">${body}${debug}</div>
       </ha-card>`;
@@ -762,6 +919,7 @@ class FloorPlanCardBase extends HTMLElement {
       this._renderPlan(this._container, plan);
       this._updateStates(true);
       this._trackedChanged();
+      this._zonesChanged();
       this._drawDebug();
 
       // Marker spacing is in pixels, it is redone when the card changes size.
@@ -1453,6 +1611,7 @@ class FloorPlanCard extends FloorPlanCardBase {
         ${doors
           .map(([a, b]) => `<line class="door" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"></line>`)
           .join("")}
+        <g class="zones" transform="rotate(${angle})"></g>
         <g class="debug" transform="rotate(${angle})"></g>
         <g class="tracked" transform="rotate(${angle})"></g>
       </svg>
@@ -1460,6 +1619,7 @@ class FloorPlanCard extends FloorPlanCardBase {
       ${this._config.show_compass !== false ? compassHtml(north) : ""}`;
     this._leaders = container.querySelector(".leaders");
     this._trackedLayer = container.querySelector(".tracked");
+    this._zonesLayer = container.querySelector(".zones");
     this._debugLayer = container.querySelector(".debug");
     this._trackedView = { angle, minX, minY, width, height };
 
@@ -1488,6 +1648,13 @@ class FloorPlanCard extends FloorPlanCardBase {
   _overlayChanged() {
     const layer = this._container?.querySelector(".heat");
     if (layer) layer.innerHTML = this._overlaySvg();
+  }
+
+  _zonesChanged() {
+    const layer = this._zonesLayer;
+    if (!layer || !this._container?.contains(layer)) return;
+    const { angle, width, height } = this._trackedView;
+    layer.innerHTML = zonesSvg(this._shownZones(), this._zonePresence, angle, Math.max(width, height) / 45);
   }
 
   /**
@@ -1529,96 +1696,12 @@ class FloorPlanCard extends FloorPlanCardBase {
     }
   }
 
-  /**
-   * The debug view on the plan, in floor coordinates in the rotated layer: mmWave
-   * coverage and what the sensors see, each scanner with a circle per device at the
-   * distance Bermuda reports, each device's particles and newest estimate.
-   */
+  /** The debug view on the plan, see debugSvg. */
   _drawDebug() {
     const layer = this._debugLayer;
     if (!layer || !this._container?.contains(layer)) return;
     const data = this._config.debug ? this._debugData : null;
-    if (!data || data.error) {
-      layer.innerHTML = "";
-      return;
-    }
-
-    const { angle } = this._trackedView;
-    const f = (n) => Number(n).toFixed(3);
-    const rooms = this._plan?.rooms || [];
-    const corners = rooms.flatMap((room) => room.polygon);
-    const margin = 0.6;
-    const [minX, maxX] = [Math.min(...corners.map((p) => p[0])) - margin, Math.max(...corners.map((p) => p[0])) + margin];
-    const [minZ, maxZ] = [Math.min(...corners.map((p) => p[1])) - margin, Math.max(...corners.map((p) => p[1])) + margin];
-
-    // The sensors don't see through walls: their areas are cut to the rooms. Nothing
-    // is drawn beyond the plan, the distance circles would reach over the card.
-    const id = Math.random().toString(36).slice(2, 8);
-    const clip = `debug-rooms-${id}`;
-    const parts = [
-      `<clipPath id="${clip}">${rooms.map((room) => `<polygon points="${svgPoints(room.polygon)}"></polygon>`).join("")}</clipPath>`,
-      `<clipPath id="debug-bounds-${id}"><rect x="${f(minX)}" y="${f(minZ)}" width="${f(maxX - minX)}" height="${f(maxZ - minZ)}"></rect></clipPath>`,
-      `<g clip-path="url(#debug-bounds-${id})">`,
-    ];
-
-    for (const sensor of data.mmwave || []) {
-      const [x, , z] = sensor.position;
-      const state = `debug-area ${sensor.state}" clip-path="url(#${clip})`;
-      if (sensor.facing) {
-        // The cone, its arc drawn as a polyline
-        const start = Math.atan2(sensor.facing[1], sensor.facing[0]) - sensor.half_angle * DEG;
-        const points = [[x, z]];
-        for (let i = 0; i <= 16; i++) {
-          const a = start + (2 * sensor.half_angle * DEG * i) / 16;
-          points.push([x + Math.cos(a) * sensor.reach, z + Math.sin(a) * sensor.reach]);
-        }
-        parts.push(`<polygon class="${state}" points="${svgPoints(points)}"></polygon>`);
-      } else {
-        parts.push(`<circle class="${state}" cx="${f(x)}" cy="${f(z)}" r="${f(sensor.reach)}"></circle>`);
-      }
-      parts.push(`<circle class="debug-mmwave" cx="${f(x)}" cy="${f(z)}" r="0.12"></circle>`);
-      for (const [dx, dz] of sensor.detections || []) {
-        parts.push(`<path class="debug-seen" d="M${f(dx - 0.15)} ${f(dz - 0.15)}L${f(dx + 0.15)} ${f(dz + 0.15)}M${f(dx - 0.15)} ${f(dz + 0.15)}L${f(dx + 0.15)} ${f(dz - 0.15)}"></path>`);
-      }
-    }
-
-    const estimates = data.estimates || {};
-    for (const scanner of data.scanners || []) {
-      const [x, y, z] = scanner.position;
-      // Bermuda's distance is in 3D, the device is carried at about 1 m.
-      const height = y - 1.0;
-      for (const [target, distance] of Object.entries(scanner.readings || {})) {
-        if (distance === null || distance === undefined) continue;
-        const radius = Math.sqrt(Math.max(distance * distance - height * height, 0.01));
-        parts.push(`<circle class="debug-distance" style="--tracked-color:${trackedColor(target)}" cx="${f(x)}" cy="${f(z)}" r="${f(radius)}"></circle>`);
-      }
-      parts.push(`<rect class="debug-scanner" x="${f(x - 0.13)}" y="${f(z - 0.13)}" width="0.26" height="0.26"></rect>`);
-    }
-
-    for (const [target, debug] of Object.entries(data.targets || {})) {
-      const color = trackedColor(target);
-      for (const [px, pz] of debug.particles || []) {
-        parts.push(`<circle class="debug-particle" style="--tracked-color:${color}" cx="${f(px)}" cy="${f(pz)}" r="0.05"></circle>`);
-      }
-      const estimate = estimates[target];
-      if (estimate) {
-        const [ex, ez] = estimate.position;
-        parts.push(`<circle class="debug-estimate" style="--tracked-color:${color}" cx="${f(ex)}" cy="${f(ez)}" r="0.22"></circle>`);
-        if (debug.matched) {
-          parts.push(`<line class="debug-match" style="--tracked-color:${color}" x1="${f(debug.matched[0])}" y1="${f(debug.matched[1])}" x2="${f(ex)}" y2="${f(ez)}"></line>`);
-        }
-      }
-    }
-
-    parts.push("</g>");
-
-    // Names upright, whatever the plan's rotation, and not cut off at the plan's edge
-    for (const sensor of [...(data.scanners || []), ...(data.mmwave || [])]) {
-      const [x, , z] = sensor.position;
-      parts.push(`<text class="debug-name" transform="translate(${f(x)} ${f(z)}) rotate(${-angle}) translate(0 -0.22)">${escapeHtml(sensor.name)}</text>`);
-    }
-
-    layer.innerHTML = parts.join("");
+    layer.innerHTML = data && !data.error ? debugSvg(data, this._plan?.rooms || [], this._trackedView.angle) : "";
   }
 
   _applyHeadsets(rooms) {
@@ -2092,6 +2175,10 @@ class FloorPlan3DCard extends FloorPlanCardBase {
     this._draw();
   }
 
+  _zonesChanged() {
+    this._scheduleDraw();
+  }
+
   /** The tracked devices are drawn with the rest of the view, see _draw. */
   _trackedChanged() {
     if (!this._svg || !this._container?.contains(this._svg)) return;
@@ -2198,6 +2285,17 @@ class FloorPlan3DCard extends FloorPlanCardBase {
       const occupied = this._occupied.has(room.name) ? " occupied" : "";
       parts.push(`<polygon class="floor${occupied}" points="${svgPoints(floors[i])}"></polygon>`);
     });
+    // Zones lie on the floor, their names upright on screen.
+    for (const zone of this._shownZones()) {
+      if (!Array.isArray(zone.polygon) || zone.polygon.length < 3) continue;
+      const [cx, cz] = centroid(zone.polygon);
+      const [lx, ly] = project([cx, 0, cz]);
+      const occupied = this._zonePresence?.[zone.id]?.occupied ? " occupied" : "";
+      parts.push(
+        `<g class="zone${occupied}"><polygon points="${svgPoints(zone.polygon.map(([x, z]) => project([x, 0.01, z])))}"></polygon>
+          <text x="${f(lx)}" y="${f(ly)}" style="font-size: ${f(width / 45)}px">${escapeHtml(zone.name)}</text></g>`,
+      );
+    }
     this._floorsLayer.innerHTML = parts.join("");
     parts.length = 0;
 
@@ -2329,6 +2427,7 @@ FloorPlanCard.styles = `
     stroke-width: 5px;
     vector-effect: non-scaling-stroke;
   }
+  .zones { pointer-events: none; }
 `;
 
 FloorPlan3DCard.styles = `
@@ -2344,7 +2443,7 @@ FloorPlan3DCard.styles = `
   .stage.dragging { cursor: grabbing; }
   /* Zoomed in, what is outside the view is cut off and one finger pans no page */
   .stage.zoomed { overflow: hidden; touch-action: none; }
-  .glow { pointer-events: none; }
+  .glow, .zone { pointer-events: none; }
   .stage.dragging .marker { pointer-events: none; }
   .floor {
     fill: var(--secondary-background-color, #f5f5f5);
@@ -2403,6 +2502,59 @@ FloorPlan3DCard.styles = `
     --mdc-icon-size: 18px;
   }
   .reset.shown { display: flex; }
+`;
+
+// The debug view: debugSvg on the plan, debugPanelHtml beside it. Used by the 2D card
+// and the Setup check of the Immersive Home page.
+const DEBUG_STYLES = `
+  .debug { pointer-events: none; }
+  .debug-area { stroke-width: 1px; vector-effect: non-scaling-stroke; stroke-dasharray: 4 3; }
+  .debug-area.empty { fill: #4caf50; fill-opacity: 0.1; stroke: #4caf50; }
+  .debug-area.sensing { fill: #ff9800; fill-opacity: 0.16; stroke: #ff9800; }
+  .debug-area.unknown { fill: var(--secondary-text-color); fill-opacity: 0.06; stroke: var(--secondary-text-color); }
+  .debug-mmwave { fill: #ff9800; stroke: var(--card-background-color, #fff); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+  .debug-seen { stroke: #e65100; stroke-width: 2px; vector-effect: non-scaling-stroke; }
+  .debug-scanner { fill: var(--primary-text-color); stroke: var(--card-background-color, #fff); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+  .debug-distance {
+    fill: none;
+    stroke: var(--tracked-color);
+    stroke-opacity: 0.7;
+    stroke-width: 1px;
+    stroke-dasharray: 5 4;
+    vector-effect: non-scaling-stroke;
+  }
+  .debug-particle { fill: var(--tracked-color); fill-opacity: 0.45; }
+  .debug-estimate { fill: none; stroke: var(--tracked-color); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+  .debug-match { stroke: #e65100; stroke-width: 1.5px; stroke-dasharray: 3 2; vector-effect: non-scaling-stroke; }
+  .debug-name {
+    font-size: 0.22px;
+    text-anchor: middle;
+    fill: var(--primary-text-color);
+    paint-order: stroke;
+    stroke: var(--card-background-color, #fff);
+    stroke-width: 3px;
+    vector-effect: non-scaling-stroke;
+  }
+  .debug-panel {
+    margin-top: 12px;
+    padding-top: 8px;
+    border-top: 1px solid var(--divider-color, rgba(0, 0, 0, 0.12));
+    font-size: 12px;
+    color: var(--primary-text-color);
+  }
+  .debug-title { font-weight: 500; margin-bottom: 4px; }
+  .debug-checks { list-style: none; margin: 0 0 8px; padding: 0; }
+  .debug-checks li { display: flex; gap: 6px; padding: 1px 0; }
+  .debug-checks .mark { width: 14px; flex: none; text-align: center; }
+  .debug-checks .ok .mark { color: #4caf50; }
+  .debug-checks .warn .mark, .debug-panel .warn { color: #ff9800; }
+  .debug-checks .bad .mark { color: var(--error-color, #db4437); }
+  .debug-panel table { border-collapse: collapse; margin: 6px 0; width: 100%; }
+  .debug-panel th, .debug-panel td { text-align: left; padding: 2px 8px 2px 0; white-space: nowrap; }
+  .debug-panel th { color: var(--secondary-text-color); font-weight: 500; }
+  .debug-panel .muted, .debug-note { color: var(--secondary-text-color); }
+  .debug-note { margin-top: 4px; }
+  .debug-panel .swatch { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
 `;
 
 const BASE_STYLES = `
@@ -2511,54 +2663,7 @@ const BASE_STYLES = `
   }
   .tracked-label .room { color: var(--secondary-text-color); font-size: 10px; }
   /* Debug view of the tracking (debug: true) */
-  .debug { pointer-events: none; }
-  .debug-area { stroke-width: 1px; vector-effect: non-scaling-stroke; stroke-dasharray: 4 3; }
-  .debug-area.empty { fill: #4caf50; fill-opacity: 0.1; stroke: #4caf50; }
-  .debug-area.sensing { fill: #ff9800; fill-opacity: 0.16; stroke: #ff9800; }
-  .debug-area.unknown { fill: var(--secondary-text-color); fill-opacity: 0.06; stroke: var(--secondary-text-color); }
-  .debug-mmwave { fill: #ff9800; stroke: var(--card-background-color, #fff); stroke-width: 1px; vector-effect: non-scaling-stroke; }
-  .debug-seen { stroke: #e65100; stroke-width: 2px; vector-effect: non-scaling-stroke; }
-  .debug-scanner { fill: var(--primary-text-color); stroke: var(--card-background-color, #fff); stroke-width: 1px; vector-effect: non-scaling-stroke; }
-  .debug-distance {
-    fill: none;
-    stroke: var(--tracked-color);
-    stroke-opacity: 0.7;
-    stroke-width: 1px;
-    stroke-dasharray: 5 4;
-    vector-effect: non-scaling-stroke;
-  }
-  .debug-particle { fill: var(--tracked-color); fill-opacity: 0.45; }
-  .debug-estimate { fill: none; stroke: var(--tracked-color); stroke-width: 2px; vector-effect: non-scaling-stroke; }
-  .debug-match { stroke: #e65100; stroke-width: 1.5px; stroke-dasharray: 3 2; vector-effect: non-scaling-stroke; }
-  .debug-name {
-    font-size: 0.22px;
-    text-anchor: middle;
-    fill: var(--primary-text-color);
-    paint-order: stroke;
-    stroke: var(--card-background-color, #fff);
-    stroke-width: 3px;
-    vector-effect: non-scaling-stroke;
-  }
-  .debug-panel {
-    margin-top: 12px;
-    padding-top: 8px;
-    border-top: 1px solid var(--divider-color, rgba(0, 0, 0, 0.12));
-    font-size: 12px;
-    color: var(--primary-text-color);
-  }
-  .debug-title { font-weight: 500; margin-bottom: 4px; }
-  .debug-checks { list-style: none; margin: 0 0 8px; padding: 0; }
-  .debug-checks li { display: flex; gap: 6px; padding: 1px 0; }
-  .debug-checks .mark { width: 14px; flex: none; text-align: center; }
-  .debug-checks .ok .mark { color: #4caf50; }
-  .debug-checks .warn .mark, .debug-panel .warn { color: #ff9800; }
-  .debug-checks .bad .mark { color: var(--error-color, #db4437); }
-  .debug-panel table { border-collapse: collapse; margin: 6px 0; width: 100%; }
-  .debug-panel th, .debug-panel td { text-align: left; padding: 2px 8px 2px 0; white-space: nowrap; }
-  .debug-panel th { color: var(--secondary-text-color); font-weight: 500; }
-  .debug-panel .muted, .debug-note { color: var(--secondary-text-color); }
-  .debug-note { margin-top: 4px; }
-  .debug-panel .swatch { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+  ${DEBUG_STYLES}
   .room-label .headset { --mdc-icon-size: 16px; display: none; }
   .room-label.occupied .headset { display: inline-flex; }
   /* Lines from markers moved apart to where their entity is */
@@ -2808,6 +2913,7 @@ const DEFAULTS_2D = {
   show_room_names: true,
   show_headsets: true,
   show_tracked: true,
+  show_zones: true,
   debug: false,
   overlay: "none",
   group_devices: true,
@@ -2824,6 +2930,7 @@ const EDITOR_LABELS = {
   show_room_names: "Room names",
   show_headsets: "Headsets",
   show_tracked: "Tracked devices",
+  show_zones: "Zones",
   debug: "Debug tracking",
   show_lighting: "Lighting",
   overlay: "Map",
@@ -2839,6 +2946,7 @@ const EDITOR_HELPERS = {
   aspect_ratio: "Width divided by height of the view.",
   show_headsets: "Highlight the rooms a headset is in.",
   show_tracked: "Phones and watches located with Bermuda BLE and the scanners placed in the rooms, and people mmWave sensors see.",
+  show_zones: "The zones drawn in the Immersive Home page of the sidebar, filled while someone is in them.",
   debug: "Shows what the tracking found and what each sensor reads, to check the setup. The 2D card also draws it on the plan.",
   show_lighting: "Lights that are on light up their room in their color.",
   overlay: "Map shown at first, from the temperature and humidity sensors placed in the rooms. It can be switched below the plan.",
@@ -2958,6 +3066,7 @@ class FloorPlanCardEditorBase extends HTMLElement {
           { name: "show_room_names", selector: { boolean: {} } },
           { name: "show_headsets", selector: { boolean: {} } },
           { name: "show_tracked", selector: { boolean: {} } },
+          { name: "show_zones", selector: { boolean: {} } },
           ...(this._is3d ? [{ name: "show_lighting", selector: { boolean: {} } }] : []),
         ],
       },
@@ -3003,6 +3112,1099 @@ class FloorPlan3DCardEditor extends FloorPlanCardEditorBase {
     return true;
   }
 }
+
+/*
+ * The Immersive Home page of the sidebar, for admins (registered in __init__.py):
+ * the floor plan on the whole page, to draw zones on (zones.py).
+ *
+ * Draw a zone: press "Draw zone", then drag a rectangle on the plan. Select a zone
+ * by clicking it or its row in the list; drag it to move it, drag a corner to move
+ * the corner, drag the dot in the middle of a side to add a corner there,
+ * right-click a corner to remove it. Changes are saved when the mouse is released.
+ * Escape stops drawing or deselects, Delete deletes the selected zone.
+ *
+ * Its other tabs:
+ * - Rooms: the area of each room and who is in it, and the integration's option to
+ *   give placed devices the area of their room (immersive_home/rooms/*).
+ * - Heatmap: where people spent their time, recorded by the integration (heatmap.py).
+ * - Setup check: the tracking's debug view (debugSvg, debugPanelHtml), subscribed to
+ *   only while it is shown: gathering it costs.
+ */
+
+const PANEL_ELEMENT = "immersive-home-panel";
+const PANEL_ANGLE_KEY = "immersive-home-panel-angle";
+const PANEL_TAB_KEY = "immersive-home-panel-tab";
+const PANEL_TABS = [
+  ["zones", "Zones", "mdi:vector-square"],
+  ["rooms", "Rooms", "mdi:floor-plan"],
+  ["heatmap", "Heatmap", "mdi:fire"],
+  ["setup", "Setup check", "mdi:clipboard-check-outline"],
+];
+// Seconds between reloads of the heatmap while it is shown
+const HEAT_RELOAD = 60;
+const HEAT_STOPS = [[0, [49, 110, 206]], [0.35, [64, 176, 206]], [0.6, [240, 200, 60]], [0.8, [240, 120, 50]], [1, [214, 48, 49]]];
+const NEW_AREA = "__new_area__";
+
+/** "2 h 5 min", "12 min", "under a minute" */
+const formatDuration = (seconds) => {
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 1) return "under a minute";
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
+};
+
+/** Opens a page of Home Assistant's frontend, as its own links do. */
+const navigate = (path) => {
+  history.pushState(null, "", path);
+  window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+};
+// Zones snap to this grid, meters.
+const SNAP = 0.05;
+// Smaller zones can't be told apart with Bluetooth alone, square meters.
+const SMALL_ZONE = 4;
+const MIN_ZONE_SIDE = 0.3;
+
+const snap = (value) => Math.round(value / SNAP) * SNAP;
+const polygonArea = (points) => Math.abs(signedArea(points)) / 2;
+
+class ImmersiveHomePanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._hass = null;
+    this._narrow = false;
+    this._plan = null;
+    this._planError = null;
+    this._zones = [];
+    this._presence = {};
+    this._tracked = {};
+    this._subs = [];
+    this._selected = null;
+    this._drawing = false;
+    this._drag = null; // {kind: "draw" | "move" | "corner", ...}
+    this._working = null; // {id, polygon} while a zone is dragged, before it is saved
+    this._status = "";
+    this._angle = Number(localStorage.getItem(PANEL_ANGLE_KEY)) || 0;
+    this._built = false;
+    const tab = localStorage.getItem(PANEL_TAB_KEY);
+    this._tab = PANEL_TABS.some(([id]) => id === tab) ? tab : "zones";
+    // Rooms tab: immersive_home/rooms/subscribe
+    this._rooms = null;
+    this._roomsError = null;
+    this._selectedRoom = null;
+    // Setup check: Tracking.debug_data while shown
+    this._debugData = null;
+    this._debugSub = null;
+    // Heatmap: immersive_home/heatmap/get
+    this._heat = null;
+    this._heatError = null;
+    this._heatDays = 7;
+    this._heatPerson = "";
+    this._heatTimer = null;
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (this._menu) this._menu.hass = hass;
+    this._connect();
+  }
+
+  set narrow(narrow) {
+    this._narrow = narrow;
+    if (this._menu) this._menu.narrow = narrow;
+    this.toggleAttribute("narrow", Boolean(narrow));
+  }
+
+  connectedCallback() {
+    this._build();
+    this._connect();
+    this._keys = (event) => this._key(event);
+    window.addEventListener("keydown", this._keys);
+  }
+
+  disconnectedCallback() {
+    for (const sub of this._subs) sub.then((unsub) => unsub()).catch(() => {});
+    this._subs = [];
+    window.removeEventListener("keydown", this._keys);
+    this._syncTab();
+  }
+
+  _connect() {
+    if (!this._hass || !this.isConnected || this._subs.length) return;
+    const subscribe = (type, callback, onError) => {
+      const sub = this._hass.connection.subscribeMessage(callback, { type });
+      sub.catch(onError || (() => {}));
+      this._subs.push(sub);
+    };
+    subscribe("immersive_home/floor_plan/subscribe", (data) => {
+      this._plan = data?.floor_plan || null;
+      this._renderMap();
+    }, (err) => {
+      this._planError = `Could not load the floor plan: ${err?.message || err?.code || err}`;
+      this._renderMap();
+    });
+    subscribe("immersive_home/zones/subscribe", (data) => {
+      this._zones = Array.isArray(data?.zones) ? data.zones : [];
+      this._presence = data?.presence || {};
+      if (this._selected && !this._zones.some((zone) => zone.id === this._selected) && this._selected !== this._focusName) {
+        this._selected = null;
+      }
+      this._renderMap();
+      this._renderSide();
+      this._focusNewName();
+    });
+    subscribe("immersive_home/tracking/subscribe", (data) => {
+      this._tracked = data?.targets || {};
+      this._renderMap();
+    });
+    subscribe("immersive_home/rooms/subscribe", (data) => {
+      this._rooms = data || null;
+      this._roomsError = null;
+      if (this._tab === "rooms") {
+        this._renderMap();
+        this._renderSide();
+      }
+    }, (err) => {
+      this._roomsError = `Could not load the rooms: ${err?.message || err?.code || err}`;
+      if (this._tab === "rooms") this._renderSide();
+    });
+    this._syncTab();
+  }
+
+  _setTab(tab) {
+    if (tab === this._tab) return;
+    this._tab = tab;
+    localStorage.setItem(PANEL_TAB_KEY, tab);
+    this._syncTab();
+  }
+
+  /** Starts what the tab shown needs (the debug data, the heatmap) and stops the rest. */
+  _syncTab() {
+    const shown = this.isConnected && Boolean(this._hass);
+    const tab = this._tab;
+    this.setAttribute("tab", tab);
+    for (const button of this.shadowRoot.querySelectorAll("[data-tab]")) {
+      button.setAttribute("aria-selected", String(button.dataset.tab === tab));
+    }
+    if (tab !== "zones") {
+      this._drawing = false;
+      this._drag = null;
+      this._working = null;
+      this.shadowRoot.querySelector(".draw")?.classList.remove("active");
+    }
+
+    if (shown && tab === "setup" && !this._debugSub) {
+      this._debugSub = this._hass.connection.subscribeMessage((data) => {
+        this._debugData = data;
+        if (this._tab === "setup") {
+          this._renderMap();
+          this._renderSide();
+        }
+      }, { type: "immersive_home/tracking/debug" });
+      this._debugSub.catch((err) => {
+        this._debugSub = null;
+        this._debugData = { error: `Could not load the setup check: ${err?.message || err?.code || err}` };
+        this._renderSide();
+      });
+    } else if ((!shown || tab !== "setup") && this._debugSub) {
+      this._debugSub.then((unsub) => unsub()).catch(() => {});
+      this._debugSub = null;
+      this._debugData = null;
+    }
+
+    if (shown && tab === "heatmap") {
+      if (!this._heatTimer) {
+        this._loadHeat();
+        this._heatTimer = setInterval(() => this._loadHeat(), HEAT_RELOAD * 1000);
+      }
+    } else if (this._heatTimer) {
+      clearInterval(this._heatTimer);
+      this._heatTimer = null;
+    }
+
+    this._renderMap();
+    this._renderSide();
+  }
+
+  async _loadHeat() {
+    if (!this._hass) return;
+    const message = { type: "immersive_home/heatmap/get", days: this._heatDays };
+    if (this._heatPerson) message.person = this._heatPerson;
+    try {
+      this._heat = await this._hass.callWS(message);
+      this._heatError = null;
+    } catch (err) {
+      this._heatError = `Could not load the heatmap: ${err?.message || err?.code || err}`;
+    }
+    if (this._tab === "heatmap") {
+      this._renderMap();
+      this._renderSide();
+    }
+  }
+
+  /** Calls the integration, shows what went wrong. */
+  async _call(message, what) {
+    try {
+      const result = await this._hass.callWS(message);
+      this._setStatus("");
+      return result;
+    } catch (err) {
+      this._setStatus(`Could not ${what}: ${err?.message || err?.code || err}`);
+      return undefined;
+    }
+  }
+
+  _build() {
+    if (this._built) return;
+    this._built = true;
+    this.shadowRoot.innerHTML = `
+      <style>${PANEL_STYLES}${ZONE_STYLES}</style>
+      <div class="toolbar">
+        <ha-menu-button></ha-menu-button>
+        <div class="title">Immersive Home</div>
+        <button class="tool draw" title="Drag a rectangle on the plan"><ha-icon icon="mdi:vector-square-plus"></ha-icon><span>Draw zone</span></button>
+        <button class="tool turn" title="Turn the plan"><ha-icon icon="mdi:rotate-right"></ha-icon></button>
+      </div>
+      <div class="tabs" role="tablist">
+        ${PANEL_TABS.map(([id, label, icon]) => `<button role="tab" data-tab="${id}"><ha-icon icon="${icon}"></ha-icon>${label}</button>`).join("")}
+      </div>
+      <div class="main">
+        <div class="map"><svg class="plan" aria-label="Floor plan"></svg><div class="message"></div></div>
+        <aside>
+          <div class="zones-side"><div class="list"></div><div class="details"></div></div>
+          <div class="tab-side"></div>
+          <div class="status"></div>
+        </aside>
+      </div>`;
+    this._menu = this.shadowRoot.querySelector("ha-menu-button");
+    this._menu.hass = this._hass;
+    this._menu.narrow = this._narrow;
+    this._svg = this.shadowRoot.querySelector("svg.plan");
+    this._message = this.shadowRoot.querySelector(".message");
+
+    this.shadowRoot.querySelector(".draw").addEventListener("click", () => this._setDrawing(!this._drawing));
+    this.shadowRoot.querySelector(".turn").addEventListener("click", () => {
+      this._angle = (this._angle + 90) % 360;
+      localStorage.setItem(PANEL_ANGLE_KEY, String(this._angle));
+      this._renderMap();
+    });
+
+    this._svg.addEventListener("pointerdown", (event) => this._pointerDown(event));
+    this._svg.addEventListener("pointermove", (event) => this._pointerMove(event));
+    this._svg.addEventListener("pointerup", (event) => this._pointerUp(event));
+    this._svg.addEventListener("pointercancel", () => this._cancelDrag());
+    this._svg.addEventListener("contextmenu", (event) => this._removeCorner(event));
+
+    this.shadowRoot.querySelector(".list").addEventListener("click", (event) => {
+      const row = event.target.closest("[data-select]");
+      if (row) this._select(row.dataset.select);
+    });
+    this.shadowRoot.querySelector(".tabs").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-tab]");
+      if (button) this._setTab(button.dataset.tab);
+    });
+    const side = this.shadowRoot.querySelector(".tab-side");
+    side.addEventListener("change", (event) => this._sideChanged(event));
+    side.addEventListener("click", (event) => this._sideClicked(event));
+    this.setAttribute("tab", this._tab);
+    for (const button of this.shadowRoot.querySelectorAll("[data-tab]")) {
+      button.setAttribute("aria-selected", String(button.dataset.tab === this._tab));
+    }
+    this._renderMap();
+    this._renderSide();
+  }
+
+  // Coordinates: the plan is drawn in floor coordinates [x, z] inside a group turned
+  // by the angle; the SVG's own coordinates are the turned ones ("view").
+
+  _viewPoint(event) {
+    const matrix = this._svg.getScreenCTM();
+    if (!matrix) return [0, 0];
+    const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+    return [point.x, point.y];
+  }
+
+  _floorPoint(event) {
+    return rotate(this._viewPoint(event), -this._angle);
+  }
+
+  _zone(id) {
+    if (this._working?.id === id) return { ...this._zones.find((zone) => zone.id === id), polygon: this._working.polygon };
+    return this._zones.find((zone) => zone.id === id);
+  }
+
+  _shownZones() {
+    return this._zones.map((zone) => (this._working?.id === zone.id ? { ...zone, polygon: this._working.polygon } : zone));
+  }
+
+  _renderMap() {
+    if (!this._svg) return;
+    const rooms = (this._plan?.rooms || []).filter((room) => Array.isArray(room.polygon) && room.polygon.length >= 3);
+
+    if (!rooms.length) {
+      this._svg.innerHTML = "";
+      this._message.textContent = this._planError ||
+        (this._plan === null ? "No floor plan yet. Set up your rooms in Immersive Home while it is connected to Home Assistant." : "Loading floor plan…");
+      return;
+    }
+    this._message.textContent = "";
+
+    const angle = this._angle;
+    const corners = [...rooms.flatMap((room) => room.polygon), ...this._zones.flatMap((zone) => zone.polygon || [])]
+      .map((p) => rotate(p, angle));
+    const minX = Math.min(...corners.map((p) => p[0])) - 0.5;
+    const minY = Math.min(...corners.map((p) => p[1])) - 0.5;
+    const width = Math.max(...corners.map((p) => p[0])) + 0.5 - minX;
+    const height = Math.max(...corners.map((p) => p[1])) + 0.5 - minY;
+    this._unit = Math.max(width, height) / 100; // about a hundredth of the plan, for handles and text
+    const u = this._unit;
+    const f = (n) => Number(n).toFixed(3);
+
+    const doors = (this._plan.doors || []).flatMap((door) =>
+      [door.room1, door.room2]
+        .filter((side) => Array.isArray(side) && side.length === 2)
+        .map(([a, b]) => `<line class="door" x1="${f(a[0])}" y1="${f(a[2])}" x2="${f(b[0])}" y2="${f(b[2])}"></line>`),
+    );
+
+    const tab = this._tab;
+    const tracked = tab === "heatmap" ? [] : Object.entries(this._tracked || {}).flatMap(([id, target]) => {
+      if (!Array.isArray(target?.position)) return [];
+      const [x, z] = target.position.map(Number);
+      const color = target.kind === "mmwave" ? ANONYMOUS_COLOR : trackedColor(id);
+      return [`<g class="dot" style="--tracked-color:${color}"><title>${escapeHtml(target.name || "Someone")}</title>
+        <circle class="area" cx="${f(x)}" cy="${f(z)}" r="${f(clamp(Number(target.radius) || 0.5, 0.2, 3))}"></circle>
+        <circle class="center" cx="${f(x)}" cy="${f(z)}" r="${f(u * 1.2)}"></circle></g>`];
+    });
+
+    // The selected zone's handles: corners, and the middle of each side to add one
+    let handles = "";
+    const selected = this._selected && this._zone(this._selected);
+    if (selected && !this._drawing && tab === "zones") {
+      const points = selected.polygon;
+      handles = points.map((p, i) => {
+        const [mx, mz] = [(p[0] + points[(i + 1) % points.length][0]) / 2, (p[1] + points[(i + 1) % points.length][1]) / 2];
+        return `<circle class="mid" data-mid="${i}" cx="${f(mx)}" cy="${f(mz)}" r="${f(u * 0.9)}"></circle>`;
+      }).join("") + points.map((p, i) =>
+        `<circle class="corner" data-corner="${i}" cx="${f(p[0])}" cy="${f(p[1])}" r="${f(u * 1.3)}"><title>Drag to move, right-click to remove</title></circle>`,
+      ).join("");
+    }
+
+    let draft = "";
+    if (this._drag?.kind === "draw") {
+      const [[x0, y0], [x1, y1]] = [this._drag.start, this._drag.current];
+      draft = `<rect class="draft" x="${f(Math.min(x0, x1))}" y="${f(Math.min(y0, y1))}" width="${f(Math.abs(x1 - x0))}" height="${f(Math.abs(y1 - y0))}"></rect>`;
+    }
+
+    this._svg.setAttribute("viewBox", `${f(minX)} ${f(minY)} ${f(width)} ${f(height)}`);
+    this._svg.classList.toggle("drawing", this._drawing);
+    // Rooms tab: occupied rooms filled, each name with its area below
+    const roomInfo = new Map((this._rooms?.rooms || []).map((room) => [room.name, room]));
+    const areaNames = new Map((this._rooms?.areas || []).map((area) => [area.area_id, area.name]));
+    const roomClass = (room) => {
+      if (tab !== "rooms") return "room";
+      return `room${roomInfo.get(room.name)?.occupied ? " occupied" : ""}${room.name === this._selectedRoom ? " selected" : ""}`;
+    };
+    const roomName = (room) => {
+      if (tab !== "rooms" || !roomInfo.has(room.name)) return escapeHtml(room.name);
+      const area = areaNames.get(roomInfo.get(room.name).area_id);
+      return `<tspan x="0" dy="-0.6em">${escapeHtml(room.name)}</tspan><tspan class="area-name${area ? "" : " none"}" x="0" dy="1.3em">${escapeHtml(area || "No area")}</tspan>`;
+    };
+
+    let zones = "";
+    if (tab === "zones") zones = `<g class="zones">${zonesSvg(this._shownZones(), this._presence, angle, u * 2.4, this._selected)}</g>`;
+    // On the heatmap, where the zones are helps reading it
+    else if (tab === "heatmap") zones = `<g class="zones faint">${zonesSvg(this._zones, {}, angle, u * 2.2)}</g>`;
+
+    const debug = tab === "setup" && this._debugData && !this._debugData.error
+      ? `<g class="debug">${debugSvg(this._debugData, rooms, angle)}</g>` : "";
+
+    this._svg.innerHTML = `
+      <g transform="rotate(${angle})">
+        ${rooms.map((room) => `<polygon class="${roomClass(room)}" data-room="${escapeHtml(room.name)}" points="${svgPoints(room.polygon)}"></polygon>`).join("")}
+        ${tab === "heatmap" ? this._heatSvg(rooms) : ""}
+        ${rooms.map((room) => `<polygon class="outline" points="${svgPoints(room.polygon)}"></polygon>`).join("")}
+        ${tab === "rooms" ? rooms.filter((room) => room.name === this._selectedRoom)
+          .map((room) => `<polygon class="outline selected" points="${svgPoints(room.polygon)}"></polygon>`).join("") : ""}
+        ${doors.join("")}
+        ${debug}
+        ${rooms.map((room) => {
+          const [cx, cz] = centroid(room.polygon);
+          return `<text class="room-name" transform="translate(${f(cx)} ${f(cz)}) rotate(${-angle})" style="font-size:${f(u * 2.6)}px">${roomName(room)}</text>`;
+        }).join("")}
+        ${zones}
+        <g class="tracked">${tracked.join("")}</g>
+        ${handles}
+      </g>
+      ${draft}`;
+  }
+
+  /**
+   * The heatmap as SVG in floor coordinates: a square per cell colored by how long
+   * people were there (square root, so short stays still show), blurred and cut to
+   * the rooms.
+   */
+  _heatSvg(rooms) {
+    const cells = this._heat?.cells || [];
+    if (!cells.length) return "";
+    const size = Number(this._heat.cell) || 0.25;
+    const max = Math.max(...cells.map((cell) => cell[2]));
+    const f = (n) => Number(n).toFixed(3);
+    const squares = cells.map(([i, j, seconds]) => {
+      const value = Math.sqrt(seconds / max);
+      const [r, g, b] = scaleColor(HEAT_STOPS, value);
+      return `<rect x="${f(i * size)}" y="${f(j * size)}" width="${f(size)}" height="${f(size)}" fill="rgb(${r},${g},${b})" fill-opacity="${(0.3 + 0.6 * value).toFixed(2)}"></rect>`;
+    });
+    return `
+      <defs>
+        <filter id="heat-blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${f(size * 0.9)}"></feGaussianBlur></filter>
+        <clipPath id="heat-rooms">${rooms.map((room) => `<polygon points="${svgPoints(room.polygon)}"></polygon>`).join("")}</clipPath>
+      </defs>
+      <g class="heat" clip-path="url(#heat-rooms)"><g filter="url(#heat-blur)">${squares.join("")}</g></g>`;
+  }
+
+  _renderSide() {
+    if (this._tab === "zones") this._renderZonesSide();
+    else this._renderTabSide();
+  }
+
+  _renderTabSide() {
+    const side = this.shadowRoot?.querySelector(".tab-side");
+    if (!side) return;
+    // A list being picked from isn't replaced under the mouse.
+    if (this.shadowRoot.activeElement?.tagName === "SELECT" && side.contains(this.shadowRoot.activeElement)) {
+      if (this._tab === "rooms") this._updateRoomPeople(side);
+      return;
+    }
+    if (this._tab === "rooms") side.innerHTML = this._roomsHtml();
+    else if (this._tab === "heatmap") side.innerHTML = this._heatHtml();
+    else if (this._tab === "setup") {
+      side.innerHTML = `<p class="hint">What the tracking of phones, watches and mmWave sensors works with, live.
+        Problems it finds also show in <b>Settings → Repairs</b>.</p>
+        <div class="debug-panel">${debugPanelHtml(this._debugData, "On the plan")}</div>`;
+    }
+  }
+
+  _roomPeopleHtml(room) {
+    return room.names?.length
+      ? room.names.map((name) => `<b>${escapeHtml(name)}</b>`).join(", ")
+      : room.occupied ? "Someone, sensed by a presence sensor" : `<span class="muted">Nobody</span>`;
+  }
+
+  _roomsHtml() {
+    if (this._roomsError) return `<p class="hint">${escapeHtml(this._roomsError)}</p>`;
+    const data = this._rooms;
+    if (!data) return `<p class="hint">Loading…</p>`;
+    if (!data.ready) return `<p class="hint">Add the Immersive Home integration under Settings → Devices &amp; services to see its rooms.</p>`;
+
+    const areaOptions = (selected) => [
+      `<option value="">No area</option>`,
+      ...data.areas.map((area) => `<option value="${escapeHtml(area.area_id)}"${area.area_id === selected ? " selected" : ""}>${escapeHtml(area.name)}</option>`),
+      `<option value="${NEW_AREA}">New area…</option>`,
+    ].join("");
+
+    const rooms = data.rooms.length
+      ? data.rooms.map((room) => `
+        <div class="room-row${room.name === this._selectedRoom ? " selected" : ""}" data-room-row="${escapeHtml(room.name)}">
+          <div class="room-head">
+            <span class="state${room.occupied ? " occupied" : ""}"></span>
+            <span class="name">${escapeHtml(room.name)}</span>
+            <span class="count">${Number(room.people) || 0}</span>
+            ${room.device_id ? `<button class="icon device" data-device="${escapeHtml(room.device_id)}" title="Open the room's device and its sensors"><ha-icon icon="mdi:open-in-app"></ha-icon></button>` : ""}
+          </div>
+          <div class="room-people">${this._roomPeopleHtml(room)}</div>
+          <label class="inline">Area <select data-area-room="${escapeHtml(room.name)}">${areaOptions(room.area_id)}</select></label>
+        </div>`).join("")
+      : `<p class="hint">No rooms yet. Set up your rooms in Immersive Home while it is connected to Home Assistant.</p>`;
+
+    return `
+      <div class="heading">Rooms</div>
+      ${rooms}
+      <p class="hint">Rooms come from the app: add, rename and reshape them there. Renaming a room makes a new device for it.</p>
+      <div class="option">
+        <label class="check"><input type="checkbox" class="assign-areas"${data.assign_areas ? " checked" : ""}> Assign areas to placed devices</label>
+        <p class="hint">Devices you place in a room in the app get the room's area, if they have no area yet.</p>
+      </div>`;
+  }
+
+  /** Who is in each room, without replacing the area lists. */
+  _updateRoomPeople(side) {
+    for (const room of this._rooms?.rooms || []) {
+      const row = [...side.querySelectorAll("[data-room-row]")].find((element) => element.dataset.roomRow === room.name);
+      if (!row) continue;
+      row.querySelector(".state").classList.toggle("occupied", Boolean(room.occupied));
+      row.querySelector(".count").textContent = String(Number(room.people) || 0);
+      row.querySelector(".room-people").innerHTML = this._roomPeopleHtml(room);
+    }
+  }
+
+  _heatHtml() {
+    const heat = this._heat;
+    const days = [[1, "Today"], [7, "Last 7 days"], [14, "Last 14 days"]];
+    const people = [...new Set([...(heat?.people || []), ...(this._heatPerson ? [this._heatPerson] : [])])];
+    const controls = `
+      <div class="heading">Heatmap</div>
+      <p class="hint">Where people spent their time, from the located phones and watches and the people mmWave sensors see.</p>
+      <label>Time <select class="heat-days">${days.map(([n, label]) => `<option value="${n}"${n === this._heatDays ? " selected" : ""}>${label}</option>`).join("")}</select></label>
+      <label>Who <select class="heat-person"><option value="">Everyone</option>${people.map((name) => `<option value="${escapeHtml(name)}"${name === this._heatPerson ? " selected" : ""}>${escapeHtml(name)}</option>`).join("")}</select></label>`;
+    if (this._heatError) return `${controls}<p class="hint">${escapeHtml(this._heatError)}</p>`;
+    if (!heat) return `${controls}<p class="hint">Loading…</p>`;
+
+    const cells = heat.cells || [];
+    let summary = `<p class="hint">Nothing recorded${this._heatDays === 1 ? " today" : " in this time"} yet.</p>`;
+    if (cells.length) {
+      // The time in each room, by the room each cell's middle is in
+      const rooms = (this._plan?.rooms || []).filter((room) => Array.isArray(room.polygon) && room.polygon.length >= 3);
+      const size = Number(heat.cell) || 0.25;
+      const perRoom = new Map();
+      let total = 0;
+      for (const [i, j, seconds] of cells) {
+        const room = rooms.find((r) => insidePolygon([(i + 0.5) * size, (j + 0.5) * size], r.polygon));
+        const name = room ? room.name : "Outside the rooms";
+        perRoom.set(name, (perRoom.get(name) || 0) + seconds);
+        total += seconds;
+      }
+      const rows = [...perRoom.entries()].sort((a, b) => b[1] - a[1]).map(([name, seconds]) => `
+        <div class="share"><span class="name">${escapeHtml(name)}</span><span class="bar"><span style="width:${((seconds / total) * 100).toFixed(1)}%"></span></span>
+          <span class="count">${formatDuration(seconds)}</span></div>`).join("");
+      summary = `
+        <div class="legend"><span>Less</span><span class="scale" style="background:linear-gradient(to right, ${HEAT_STOPS.map(([, c]) => `rgb(${c.join(",")})`).join(", ")})"></span><span>More</span></div>
+        <div class="subheading">Time per room</div>${rows}
+        <p class="hint">Each person counts once at a time, with their most certainly located device. Together ${formatDuration(total)}.</p>`;
+    }
+
+    return `${controls}${summary}
+      <div class="option">
+        <label class="check"><input type="checkbox" class="heat-recording"${heat.recording ? " checked" : ""}> Record</label>
+        <p class="hint">Recorded in Home Assistant for the last 14 days. Turned off, what was recorded stays until you clear it.</p>
+        <button class="delete heat-clear"${cells.length || heat.people?.length ? "" : " disabled"}><ha-icon icon="mdi:delete"></ha-icon>Clear heatmap</button>
+      </div>`;
+  }
+
+  async _sideChanged(event) {
+    const target = event.target;
+    if (target.matches("select[data-area-room]")) {
+      const room = target.dataset.areaRoom;
+      const message = { type: "immersive_home/rooms/set_area", room };
+      if (target.value === NEW_AREA) {
+        const name = window.prompt(`Name of the new area for ${room}:`, room)?.trim();
+        if (!name) {
+          target.blur();
+          this._renderSide();
+          return;
+        }
+        message.new_area = name;
+      } else {
+        message.area_id = target.value || null;
+      }
+      target.blur();
+      await this._call(message, "change the area");
+      this._renderMap();
+      this._renderSide();
+    } else if (target.matches(".assign-areas")) {
+      await this._call({ type: "immersive_home/options/set", assign_areas: target.checked }, "change the option");
+    } else if (target.matches(".heat-days")) {
+      this._heatDays = Number(target.value) || 7;
+      target.blur();
+      this._loadHeat();
+    } else if (target.matches(".heat-person")) {
+      this._heatPerson = target.value;
+      target.blur();
+      this._loadHeat();
+    } else if (target.matches(".heat-recording")) {
+      await this._call({ type: "immersive_home/heatmap/recording", recording: target.checked }, "change the recording");
+      this._loadHeat();
+    }
+  }
+
+  async _sideClicked(event) {
+    const device = event.target.closest("[data-device]");
+    if (device) {
+      navigate(`/config/devices/device/${device.dataset.device}`);
+      return;
+    }
+    const row = event.target.closest("[data-room-row]");
+    if (row && !event.target.closest("select, label")) {
+      this._selectRoom(row.dataset.roomRow === this._selectedRoom ? null : row.dataset.roomRow);
+      return;
+    }
+    if (event.target.closest(".heat-clear")) {
+      if (!window.confirm("Clear everything the heatmap recorded?")) return;
+      await this._call({ type: "immersive_home/heatmap/clear" }, "clear the heatmap");
+      this._loadHeat();
+    }
+  }
+
+  _selectRoom(name) {
+    this._selectedRoom = name;
+    this._renderMap();
+    this._renderSide();
+  }
+
+  _renderZonesSide() {
+    const list = this.shadowRoot?.querySelector(".list");
+    if (!list) return;
+
+    list.innerHTML = `<div class="heading">Zones</div>` + (this._zones.length
+      ? this._zones.map((zone) => {
+          const presence = this._presence[zone.id] || {};
+          return `<button class="row${zone.id === this._selected ? " selected" : ""}" data-select="${escapeHtml(zone.id)}">
+            <span class="state${presence.occupied ? " occupied" : ""}"></span>
+            <span class="name">${escapeHtml(zone.name)}</span>
+            <span class="count">${Number(presence.people) || 0}</span></button>`;
+        }).join("")
+      : `<p class="hint">No zones yet. Press <b>Draw zone</b> and drag a rectangle on the plan, around the couch or the desk.</p>`);
+
+    const details = this.shadowRoot.querySelector(".details");
+    const zone = this._selected && this._zone(this._selected);
+    if (!zone) {
+      details.innerHTML = this._zones.length ? `<p class="hint">Select a zone to change it.</p>` : "";
+      return;
+    }
+    const input = details.querySelector("input");
+    // Typing a name isn't interrupted by who comes and goes.
+    if (input && input.dataset.zone === zone.id && this.shadowRoot.activeElement === input) {
+      details.querySelector(".people").innerHTML = this._peopleHtml(zone);
+      return;
+    }
+
+    const area = polygonArea(zone.polygon);
+    details.innerHTML = `
+      <label>Name <input type="text" maxlength="64" data-zone="${escapeHtml(zone.id)}" value="${escapeHtml(zone.name)}"></label>
+      <div class="people">${this._peopleHtml(zone)}</div>
+      <p class="hint">${area.toFixed(1)} m², ${zone.polygon.length} corners.
+        ${area < SMALL_ZONE ? `<span class="warn">Phones and watches are only located to 1–2 m: a zone this small works best with mmWave sensors that track people (LD2450).</span>` : ""}</p>
+      <p class="hint">Drag the zone to move it, a corner to move the corner, the dot in the middle of a side to add a corner. Right-click a corner to remove it.</p>
+      <button class="delete"><ha-icon icon="mdi:delete"></ha-icon>Delete zone</button>`;
+    const nameInput = details.querySelector("input");
+    const rename = () => {
+      const name = nameInput.value.trim();
+      if (name && name !== zone.name) this._save(zone.id, name, zone.polygon);
+    };
+    nameInput.addEventListener("change", rename);
+    nameInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") nameInput.blur();
+      event.stopPropagation();
+    });
+    details.querySelector(".delete").addEventListener("click", () => this._delete(zone));
+  }
+
+  _peopleHtml(zone) {
+    const names = this._presence[zone.id]?.names || [];
+    return names.length
+      ? `In it: ${names.map((name) => `<b>${escapeHtml(name)}</b>`).join(", ")}`
+      : `<span class="muted">Nobody in it</span>`;
+  }
+
+  _setStatus(text) {
+    this._status = text;
+    const status = this.shadowRoot?.querySelector(".status");
+    if (status) status.textContent = text;
+  }
+
+  _select(id) {
+    this._selected = id;
+    this._renderMap();
+    this._renderSide();
+  }
+
+  _setDrawing(drawing) {
+    this._drawing = drawing;
+    this.shadowRoot.querySelector(".draw").classList.toggle("active", drawing);
+    if (drawing) this._selected = null;
+    this._renderMap();
+    this._renderSide();
+  }
+
+  _pointerDown(event) {
+    if (event.button !== 0 || !this._plan) return;
+    if (this._tab === "rooms") {
+      const room = event.target.closest("[data-room]")?.dataset.room || null;
+      this._selectRoom(room === this._selectedRoom ? null : room);
+      return;
+    }
+    if (this._tab !== "zones") return;
+    const floor = this._floorPoint(event);
+
+    if (this._drawing) {
+      const start = this._viewPoint(event).map(snap);
+      this._drag = { kind: "draw", start, current: start };
+    } else {
+      const corner = event.target.closest("[data-corner]");
+      const mid = event.target.closest("[data-mid]");
+      const zoneElement = event.target.closest("[data-zone]");
+      const selected = this._selected && this._zone(this._selected);
+
+      if (selected && corner) {
+        this._drag = { kind: "corner", index: Number(corner.dataset.corner), moved: false };
+        this._working = { id: selected.id, polygon: selected.polygon.map((p) => [...p]) };
+      } else if (selected && mid) {
+        // A new corner in the middle of the side, dragged right away
+        const index = Number(mid.dataset.mid) + 1;
+        const polygon = selected.polygon.map((p) => [...p]);
+        polygon.splice(index, 0, floor.map(snap));
+        this._working = { id: selected.id, polygon };
+        this._drag = { kind: "corner", index, moved: true };
+      } else if (zoneElement) {
+        const zone = this._zone(zoneElement.dataset.zone);
+        this._select(zone.id);
+        this._working = { id: zone.id, polygon: zone.polygon.map((p) => [...p]) };
+        this._drag = { kind: "move", start: floor, original: zone.polygon, moved: false };
+      } else {
+        this._select(null);
+        return;
+      }
+    }
+    this._svg.setPointerCapture(event.pointerId);
+    event.preventDefault();
+    this._renderMap();
+  }
+
+  _pointerMove(event) {
+    const drag = this._drag;
+    if (!drag) return;
+
+    if (drag.kind === "draw") {
+      drag.current = this._viewPoint(event).map(snap);
+    } else if (drag.kind === "corner") {
+      this._working.polygon[drag.index] = this._floorPoint(event).map(snap);
+      drag.moved = true;
+    } else if (drag.kind === "move") {
+      const [x, z] = this._floorPoint(event);
+      const dx = snap(x - drag.start[0]);
+      const dz = snap(z - drag.start[1]);
+      drag.moved = drag.moved || dx !== 0 || dz !== 0;
+      this._working.polygon = drag.original.map(([px, pz]) => [px + dx, pz + dz]);
+    }
+    this._renderMap();
+  }
+
+  _pointerUp(event) {
+    const drag = this._drag;
+    if (!drag) return;
+    this._drag = null;
+    if (this._svg.hasPointerCapture(event.pointerId)) this._svg.releasePointerCapture(event.pointerId);
+
+    if (drag.kind === "draw") {
+      const [[x0, y0], [x1, y1]] = [drag.start, drag.current];
+      this._setDrawing(false);
+      if (Math.abs(x1 - x0) < MIN_ZONE_SIDE || Math.abs(y1 - y0) < MIN_ZONE_SIDE) {
+        this._setStatus(`Drag a rectangle at least ${MIN_ZONE_SIDE * 100} cm wide.`);
+        return;
+      }
+      const polygon = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map((p) => rotate(p, -this._angle).map(snap));
+      this._save(null, this._newName(), polygon);
+      return;
+    }
+
+    const working = this._working;
+    const zone = this._zones.find((z) => z.id === working?.id);
+    if (zone && drag.moved) {
+      this._save(zone.id, zone.name, working.polygon);
+    } else {
+      this._working = null;
+      this._renderMap();
+    }
+  }
+
+  _cancelDrag() {
+    this._drag = null;
+    this._working = null;
+    this._renderMap();
+  }
+
+  _removeCorner(event) {
+    const corner = event.target.closest("[data-corner]");
+    if (!corner) return;
+    event.preventDefault();
+    const zone = this._zone(this._selected);
+    if (!zone) return;
+    if (zone.polygon.length <= 3) {
+      this._setStatus("A zone needs at least 3 corners.");
+      return;
+    }
+    const polygon = zone.polygon.filter((_, i) => i !== Number(corner.dataset.corner));
+    this._save(zone.id, zone.name, polygon);
+  }
+
+  _key(event) {
+    const typing = event.composedPath().some((element) => ["INPUT", "SELECT", "TEXTAREA"].includes(element.tagName));
+    if (typing || this._tab !== "zones") return;
+    if (event.key === "Escape") {
+      if (this._drag) this._cancelDrag();
+      else if (this._drawing) this._setDrawing(false);
+      else this._select(null);
+    } else if ((event.key === "Delete" || event.key === "Backspace") && this._selected) {
+      const zone = this._zone(this._selected);
+      if (zone) this._delete(zone);
+    }
+  }
+
+  _newName() {
+    const names = new Set(this._zones.map((zone) => zone.name));
+    let n = this._zones.length + 1;
+    while (names.has(`Zone ${n}`)) n += 1;
+    return `Zone ${n}`;
+  }
+
+  async _save(id, name, polygon) {
+    const message = { type: "immersive_home/zones/save", name, polygon: polygon.map(([x, z]) => [Number(x.toFixed(3)), Number(z.toFixed(3))]) };
+    if (id) message.zone_id = id;
+    try {
+      const result = await this._hass.callWS(message);
+      this._setStatus("");
+      if (!id && result?.zone) {
+        this._selected = result.zone.id;
+        // The new zone arrives through the subscription, then its name can be typed.
+        this._focusName = result.zone.id;
+      }
+    } catch (err) {
+      this._setStatus(`Could not save the zone: ${err?.message || err?.code || err}`);
+    }
+    this._working = null;
+    this._renderMap();
+    this._renderSide();
+    this._focusNewName();
+  }
+
+  /** Puts the cursor in the name of a zone just drawn, once it has arrived. */
+  _focusNewName() {
+    if (!this._focusName || !this._zones.some((zone) => zone.id === this._focusName)) return;
+    const input = this.shadowRoot.querySelector(".details input");
+    if (input?.dataset.zone !== this._focusName) return;
+    input.focus();
+    input.select();
+    this._focusName = null;
+  }
+
+  async _delete(zone) {
+    if (!window.confirm(`Delete the zone "${zone.name}" and its sensors?`)) return;
+    try {
+      await this._hass.callWS({ type: "immersive_home/zones/delete", zone_id: zone.id });
+      this._selected = null;
+      this._setStatus("");
+    } catch (err) {
+      this._setStatus(`Could not delete the zone: ${err?.message || err?.code || err}`);
+    }
+  }
+}
+
+const PANEL_STYLES = `
+  :host {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    background: var(--primary-background-color);
+    color: var(--primary-text-color);
+    font-family: var(--paper-font-body1_-_font-family, inherit);
+  }
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: var(--header-height, 56px);
+    padding: 0 12px;
+    box-sizing: border-box;
+    background: var(--app-header-background-color, var(--primary-color));
+    color: var(--app-header-text-color, #fff);
+    border-bottom: var(--app-header-border-bottom, none);
+  }
+  .title { flex: 1; font-size: 20px; margin-left: 4px; }
+  .tool {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 12px;
+    border: 1px solid currentColor;
+    border-radius: 18px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    --mdc-icon-size: 20px;
+  }
+  .tool.active { background: rgba(255, 255, 255, 0.25); }
+  :host(:not([tab="zones"])) .draw { display: none; }
+  .tabs {
+    display: flex;
+    gap: 4px;
+    padding: 0 12px;
+    overflow-x: auto;
+    background: var(--app-header-background-color, var(--primary-color));
+    color: var(--app-header-text-color, #fff);
+  }
+  .tabs button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 14px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 14px;
+    white-space: nowrap;
+    opacity: 0.75;
+    cursor: pointer;
+    --mdc-icon-size: 18px;
+  }
+  .tabs button[aria-selected="true"] { opacity: 1; border-bottom-color: currentColor; }
+  :host(:not([tab="zones"])) .zones-side { display: none; }
+  :host([tab="zones"]) .tab-side { display: none; }
+  :host([tab="setup"]) aside { width: 460px; }
+  .main { flex: 1; display: flex; min-height: 0; }
+  :host([narrow]) .main { flex-direction: column; overflow: auto; }
+  .map { position: relative; flex: 1; min-width: 0; min-height: 300px; padding: 16px; box-sizing: border-box; }
+  svg.plan { width: 100%; height: 100%; touch-action: none; user-select: none; }
+  svg.plan.drawing { cursor: crosshair; }
+  .message { position: absolute; inset: 40% 16px auto; text-align: center; color: var(--secondary-text-color); }
+  aside {
+    width: 300px;
+    flex: none;
+    overflow-y: auto;
+    padding: 16px;
+    box-sizing: border-box;
+    border-left: 1px solid var(--divider-color);
+    background: var(--card-background-color);
+  }
+  :host([narrow]) aside { width: auto; border-left: none; border-top: 1px solid var(--divider-color); }
+  .heading { font-weight: 500; margin-bottom: 8px; }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 8px;
+    border: none;
+    border-radius: 8px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .row:hover { background: var(--secondary-background-color); }
+  .row.selected { background: color-mix(in srgb, var(--accent-color, #ff9800) 18%, transparent); }
+  .row .name { flex: 1; }
+  .row .count { color: var(--secondary-text-color); font-size: 13px; }
+  .state { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--accent-color, #ff9800); box-sizing: border-box; }
+  .state.occupied { background: var(--accent-color, #ff9800); }
+  .details { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--divider-color); }
+  .details:empty { display: none; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--secondary-text-color); }
+  input {
+    padding: 8px;
+    border: 1px solid var(--divider-color);
+    border-radius: 6px;
+    background: var(--primary-background-color);
+    color: var(--primary-text-color);
+    font: inherit;
+    font-size: 15px;
+  }
+  .people { margin: 12px 0 4px; font-size: 14px; }
+  .hint { font-size: 13px; color: var(--secondary-text-color); margin: 8px 0; }
+  .muted { color: var(--secondary-text-color); }
+  .warn { display: block; margin-top: 4px; color: var(--warning-color, #ff9800); }
+  .delete {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    padding: 8px 12px;
+    border: 1px solid var(--error-color, #db4437);
+    border-radius: 18px;
+    background: none;
+    color: var(--error-color, #db4437);
+    font: inherit;
+    cursor: pointer;
+    --mdc-icon-size: 18px;
+  }
+  .status { margin-top: 12px; color: var(--error-color, #db4437); font-size: 13px; }
+  .room { fill: var(--card-background-color, #fff); }
+  .outline {
+    fill: none;
+    stroke: var(--primary-text-color);
+    stroke-width: 2.5px;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+  }
+  .door { stroke: var(--card-background-color, #fff); stroke-width: 5px; vector-effect: non-scaling-stroke; }
+  .room-name {
+    text-anchor: middle;
+    dominant-baseline: middle;
+    fill: var(--secondary-text-color);
+    opacity: 0.6;
+    pointer-events: none;
+  }
+  .zone { cursor: move; }
+  svg.drawing .zone { cursor: crosshair; }
+  .zone.selected polygon { fill-opacity: 0.22; stroke-width: 2.5px; stroke-dasharray: none; }
+  .corner { fill: var(--card-background-color, #fff); stroke: var(--accent-color, #ff9800); stroke-width: 2px; vector-effect: non-scaling-stroke; cursor: grab; }
+  .mid { fill: var(--accent-color, #ff9800); fill-opacity: 0.6; cursor: copy; }
+  .draft { fill: var(--accent-color, #ff9800); fill-opacity: 0.15; stroke: var(--accent-color, #ff9800); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+  .dot { pointer-events: none; }
+  .dot .area { fill: var(--tracked-color); fill-opacity: 0.15; stroke: var(--tracked-color); stroke-opacity: 0.5; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+  .dot .center { fill: var(--tracked-color); stroke: var(--card-background-color, #fff); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+  /* Rooms */
+  :host([tab="rooms"]) .room { cursor: pointer; transition: fill 0.3s; }
+  .room.occupied { fill: color-mix(in srgb, var(--primary-color) 14%, var(--card-background-color, #fff)); }
+  .outline.selected { stroke: var(--primary-color); stroke-width: 4px; }
+  .area-name { font-size: 0.75em; }
+  .area-name.none { font-style: italic; }
+  .room-row { padding: 8px; border-radius: 8px; cursor: pointer; }
+  .room-row:hover { background: var(--secondary-background-color); }
+  .room-row.selected { background: color-mix(in srgb, var(--primary-color) 14%, transparent); }
+  .room-head { display: flex; align-items: center; gap: 8px; }
+  .room-head .name { flex: 1; }
+  .room-head .count { color: var(--secondary-text-color); font-size: 13px; }
+  .room-head .state { border-color: var(--primary-color); }
+  .room-head .state.occupied { background: var(--primary-color); }
+  .room-people { margin: 2px 0 6px 18px; font-size: 13px; }
+  label.inline { flex-direction: row; align-items: center; gap: 8px; margin-left: 18px; }
+  label.inline select { flex: 1; }
+  select {
+    padding: 6px;
+    border: 1px solid var(--divider-color);
+    border-radius: 6px;
+    background: var(--primary-background-color);
+    color: var(--primary-text-color);
+    font: inherit;
+    font-size: 14px;
+  }
+  .tab-side > label { margin-bottom: 10px; }
+  .icon {
+    display: inline-flex;
+    padding: 4px;
+    border: none;
+    border-radius: 50%;
+    background: none;
+    color: var(--secondary-text-color);
+    cursor: pointer;
+    --mdc-icon-size: 18px;
+  }
+  .icon:hover { background: var(--secondary-background-color); color: var(--primary-text-color); }
+  .option { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--divider-color); }
+  label.check { flex-direction: row; align-items: center; gap: 8px; font-size: 15px; color: var(--primary-text-color); cursor: pointer; }
+  .delete:disabled { opacity: 0.4; cursor: default; }
+  /* Heatmap */
+  .heat { pointer-events: none; }
+  .zones.faint { pointer-events: none; }
+  .zones.faint .zone polygon { fill-opacity: 0; stroke-opacity: 0.7; }
+  .legend { display: flex; align-items: center; gap: 8px; margin: 12px 0; font-size: 12px; color: var(--secondary-text-color); }
+  .legend .scale { flex: 1; height: 8px; border-radius: 4px; }
+  .subheading { font-size: 13px; font-weight: 500; margin: 12px 0 4px; }
+  .share { display: grid; grid-template-columns: 1fr 70px auto; align-items: center; gap: 8px; padding: 3px 0; font-size: 13px; }
+  .share .bar { height: 6px; border-radius: 3px; background: var(--secondary-background-color); overflow: hidden; }
+  .share .bar span { display: block; height: 100%; background: var(--accent-color, #ff9800); }
+  .share .count { color: var(--secondary-text-color); white-space: nowrap; }
+  /* Setup check */
+  .debug-panel { overflow-x: auto; font-size: 12px; }
+  ${DEBUG_STYLES}
+`;
+
+if (!customElements.get(PANEL_ELEMENT)) customElements.define(PANEL_ELEMENT, ImmersiveHomePanel);
 
 FloorPlanCard.getConfigElement = () => document.createElement(`${CARD_2D}-editor`);
 FloorPlan3DCard.getConfigElement = () => document.createElement(`${CARD_3D}-editor`);

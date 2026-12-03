@@ -70,7 +70,7 @@ def unplaced_scanners(plan: dict, devices: list[dict]) -> list[dict]:
             if name:
                 measured.setdefault(slug(name), name)
 
-    placements = _placements(plan, devices)
+    placed = placements(plan, devices)
     by_name = {slug(device.get("name") or ""): str(device["id"]) for device in devices}
 
     result = []
@@ -78,7 +78,7 @@ def unplaced_scanners(plan: dict, devices: list[dict]) -> list[dict]:
         device_id = by_name.get(scanner_slug)
         if device_id is None:
             result.append({"name": name, "reason": "no device"})
-        elif device_id not in placements:
+        elif device_id not in placed:
             result.append({"name": name, "reason": "not placed"})
     return result
 
@@ -117,24 +117,24 @@ def discover(plan: dict, devices: list[dict]) -> list[dict]:
             if scanner:
                 distance_sensors.setdefault(scanner, {})[device_id] = str(entity["id"])
 
-    placements = _placements(plan, devices)
+    placed = placements(plan, devices)
     scanners = []
     for device in devices:
         device_id = str(device["id"])
         targets = distance_sensors.get(slug(device.get("name") or ""), {})
-        if not targets or device_id not in placements:
+        if not targets or device_id not in placed:
             continue
         scanners.append({
             "device_id": device_id,
             "name": device_names[device_id],
-            "position": placements[device_id]["position"],
+            "position": placed[device_id]["position"],
             "targets": dict(targets),
             "target_names": {target: device_names.get(target, target) for target in targets},
         })
     return scanners
 
 
-def _placements(plan: dict, devices: list[dict]) -> dict[str, dict]:
+def placements(plan: dict, devices: list[dict]) -> dict[str, dict]:
     """Where each placed device is: {device id: {position, rank}}, highest rank wins."""
     entity_devices = {
         str(entity.get("id", "")): str(device["id"])
@@ -205,12 +205,12 @@ def discover_mmwave(plan: dict, devices: list[dict]) -> list[dict]:
     entities is [entity id]; for "targets", {target number: (x entity, y entity)}.
     A device with both counts as a target sensor.
     """
-    placements = _placements(plan, devices)
+    placed = placements(plan, devices)
     sensors = []
 
     for device in devices:
         device_id = str(device["id"])
-        placement = placements.get(device_id)
+        placement = placed.get(device_id)
         if placement is None:
             continue
 

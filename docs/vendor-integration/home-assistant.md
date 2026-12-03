@@ -2,7 +2,10 @@
 
 The Immersive Home integration connects your headsets with Home Assistant. Installing it is optional, but it adds:
 
-- a **Room** sensor for every headset that shows which room you are in, so you can build automations based on where you are in your home,
+- a **Room** sensor for every headset that shows which room you are in, so you can build automations based on where you are in your home, a **Connected** sensor, and a [notify entity](#headset-entities) to show messages in the headset,
+- an **Occupancy** and a **People** sensor for every room, and rooms linked to your [Home Assistant areas](#rooms-and-areas),
+- [zones](#zones) you draw on the floor plan in Home Assistant, like the couch or the desk, with their own sensors and events to trigger automations,
+- an [Immersive Home page](#the-immersive-home-page) in the sidebar for administrators: draw zones, set the rooms' areas, see a heatmap of where people spend their time and check the tracking setup,
 - a **shared home**: your rooms, doors and placed devices are stored in Home Assistant, so every headset connected to it shows the same home,
 - two dashboard cards that show your floor plan with the live state of your devices: a [2D floor plan and a 3D dollhouse](#floor-plan-cards).
 
@@ -45,9 +48,133 @@ Older versions needed an `immersive_home:` line in `configuration.yaml`. It stil
 Older versions could also create a second "Immersive Home" entry for the same headset. If you see duplicate entries after upgrading, delete them and let the headset register again.
 :::
 
-## Room Sensor
+## Headset Entities
 
-Every headset gets a **Room** sensor that shows the name of the room the headset is in. It keeps its last value when Home Assistant restarts.
+Every headset gets:
+
+- a **Room** sensor that shows the name of the room the headset is in. It keeps its last value when Home Assistant restarts. Its `area` attribute is the [area of that room](#rooms-and-areas).
+- a **Connected** sensor, on while the app is connected to Home Assistant.
+- a **notify** entity that shows a message in the headset, as one of the app's notifications. It's unavailable while the headset isn't connected.
+
+```yaml
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: notify.quest_3
+    data:
+      title: Washing machine
+      message: The laundry is done.
+```
+
+## Diagnostics
+
+When you report a problem, attach the integration's diagnostics: open **Settings → Devices & services → Immersive Home**, open the menu of the Immersive Home entry and select **Download diagnostics**. It contains your floor plan, your rooms and their areas, your zones, and what the tracking found, so we can see your setup. Of the heatmap it only tells whether it records and how much, not where anyone was. The linked QR code's text and the headsets' ids are left out. Each headset has its own diagnostics with its version and connection.
+
+## Rooms and Areas
+
+Every room you set up in the app becomes a device in Home Assistant, named like the room, under **Settings → Devices & services → Immersive Home**. Each room has two sensors:
+
+- **Occupancy** (`binary_sensor.kitchen_occupancy`): on while someone is in the room.
+- **People** (`sensor.kitchen_people`): how many people are in it. Its `people` attribute lists who.
+
+They need [located phones and watches](/getting-started/locating-devices) or mmWave sensors; without them, the rooms stay empty. Who counts:
+
+- every tracked phone, watch or tag in the room. Devices that belong to the same [person](https://www.home-assistant.io/integrations/person/) (their Bermuda device trackers are assigned to that person) count once, as that person, in the room of the device that's most certainly there. A phone lying on the kitchen table counts as someone in the kitchen.
+- every person an mmWave target tracking sensor (LD2450) sees without a tracked device, as **Someone**.
+- an mmWave presence sensor (LD2410, FP1) that senses someone makes its room occupied, even without anyone counted.
+
+**Areas.** A new room device is put in the Home Assistant area with the same name as the room; case, spaces and accents don't matter, and area aliases count too. To use another area, pick it on the **Rooms** tab of the [Immersive Home page](#the-immersive-home-page), or change the area on the room's device page like for any device. The room sensors of tracked devices and headsets show the area of their room in their `area` attribute, so automations can act on the area someone is in:
+
+```yaml
+actions:
+  - action: light.turn_on
+    target:
+      area_id: "{{ state_attr('sensor.nils_phone_room', 'area') }}"
+```
+
+**Assigning areas to devices.** On the **Rooms** tab of the Immersive Home page, or in the integration's options (**Settings → Devices & services → Immersive Home → Configure**), you can turn on **Assign areas to placed devices**. Devices you place in a room in the app then get that room's area, if they have no area yet. Devices that already have one keep it.
+
+Rooms are known by their name. Renaming a room in the app makes a new device for it, with new sensors. The device of a room that's gone shows as unavailable; delete it from its device page.
+
+## Zones
+
+Zones are areas you draw on the floor plan yourself, smaller than a room or across rooms: the couch, the desk, the front door, the kids' play corner. They work like rooms: each has sensors, and automations can react when someone enters or leaves one.
+
+### Drawing Zones
+
+Zones are drawn in Home Assistant, not in the app, on the **Zones** tab of the [Immersive Home page](#the-immersive-home-page). It shows your floor plan from above, with the tracked devices on it.
+
+1. Click **Draw zone** and drag a rectangle on the plan.
+2. Type a name for the zone in the list on the right.
+3. Change its shape:
+   - **Move:** drag the zone.
+   - **Move a corner:** drag the corner.
+   - **Add a corner:** drag the dot in the middle of a side.
+   - **Remove a corner:** right-click it.
+4. **Delete:** select the zone and click **Delete zone**, or press the Delete key.
+
+Changes are saved right away. The turn button turns the plan, so it matches how you picture your home. The list shows who is in each zone.
+
+Zones are stored in Home Assistant, separately from the home the headsets share: changing your rooms in the app doesn't change them. A zone stays where you drew it, so redraw it if you move a room in the app.
+
+### Zone Sensors and Events
+
+Every zone becomes a device, named like the zone, with two sensors:
+
+- **Occupancy** (`binary_sensor.couch_occupancy`): on while someone is in the zone.
+- **People** (`sensor.couch_people`): how many people are in it. Its `people` attribute lists who.
+
+Who counts works [like in rooms](#rooms-and-areas): every tracked phone, watch or tag, once per person, and the people an mmWave target tracking sensor (LD2450) sees as **Someone**. A new zone's device gets the area of the room around its middle. Renaming the zone renames its device; deleting the zone deletes its device.
+
+The [Room sensor](/getting-started/locating-devices#using-rooms-in-automations) of every tracked device lists the zones the device is in in its `zones` attribute.
+
+When a tracked device enters or leaves a zone, the integration fires an `immersive_home_zone_entered` or `immersive_home_zone_left` event:
+
+| Field | |
+|---|---|
+| `zone_id` | The zone's id. |
+| `zone` | The zone's name. |
+| `device_id` | The Home Assistant id of the tracked device. |
+| `name` | The tracked device's name. |
+| `person` | The person the device belongs to, or `null`. |
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: immersive_home_zone_entered
+    event_data:
+      zone: Couch
+      person: Nils
+actions:
+  - action: scene.turn_on
+    target:
+      entity_id: scene.movie_time
+```
+
+People only an mmWave sensor sees fire no events, they have no lasting identity. Use the zone's Occupancy sensor for them.
+
+::: tip How small can a zone be?
+Phones and watches are only located to 1–2 m with Bluetooth. A device is counted in a zone once most of its likely positions are inside, so a zone smaller than about 2 × 2 m (the page warns below 4 m²) rarely sees one. For a couch or a desk, use an mmWave target tracking sensor (LD2450) covering it: it locates people to about 10 cm, and pulls a tracked device's position there when it sees its owner.
+:::
+
+## The Immersive Home Page
+
+The integration adds an **Immersive Home** page to Home Assistant's sidebar, for administrators only. It shows your floor plan from above, with a tab for each task. The turn button at the top turns the plan, so it matches how you picture your home.
+
+- **Zones:** draw and change [zones](#drawing-zones).
+- **Rooms:** every room with who is in it and its area. Pick another area from the room's list, or **New area…** to make one. Click a room on the plan or in the list to find it. The button next to a room opens its device with its sensors. Below the rooms is the **Assign areas to placed devices** option, see [Rooms and Areas](#rooms-and-areas).
+- **Heatmap:** where people spent their time, see below.
+- **Setup check:** what the tracking of phones and watches works with, live: the checklist, what each scanner and mmWave sensor reads, and the scanners, distances and guesses drawn on the plan. See [Checking the Setup](/getting-started/locating-devices#checking-the-setup).
+
+### Heatmap
+
+The heatmap colors the floor where people spent their time, from blue (a little) to red (most), and lists the time spent in each room. Choose today, the last 7 or the last 14 days, and everyone or one person.
+
+- It needs [located phones and watches](/getting-started/locating-devices) or mmWave target tracking sensors (LD2450).
+- Each person counts once at a time: devices of the same Home Assistant [person](https://www.home-assistant.io/integrations/person/) count as that person, at the device that's most certainly located. A tracked device without a person counts under its own name, people only an mmWave sensor sees as **Someone**. A phone left lying on a table counts as someone at that table.
+- Devices whose position is unsure by more than 3 m don't count, they would smear the map.
+
+The integration records it in Home Assistant, for the last 14 days only. It's stored with your Home Assistant configuration in `.storage/immersive_home.heatmap`, apart from the recorder and its history. Untick **Record** to stop recording; what was recorded stays until you click **Clear heatmap**.
 
 ## Shared Home
 
@@ -92,6 +219,7 @@ show_compass: true
 show_room_names: true
 show_headsets: true    # highlight the rooms a headset is in
 show_tracked: true     # phones and watches located with Bermuda BLE, see Locating Phones and Watches
+show_zones: true       # the zones drawn in the Immersive Home page, filled while someone is in them
 debug: false           # what the tracking found and what each sensor reads, to check the setup
 overlay: none          # none, temperature or humidity
 group_devices: true    # one marker per device; false: one per entity, click opens it
