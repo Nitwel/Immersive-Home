@@ -40,14 +40,16 @@ Press **Place all** on a device to place it as one device card with all its enti
 
 ## Supported Entities
 
-The app supports 40 Home Assistant domains. Widgets only show the controls a device supports, so a simple on/off light has no brightness slider.
+The app supports 40 Home Assistant domains. Widgets only show the controls a device supports, so a simple on/off light has no brightness knob.
+
+Some widgets have physical controls you use like real ones. A **knob** turns three ways: pinch it with thumb and index finger and twist, run a fingertip around its rim, or, from a distance, point at it, hold the trigger and roll your wrist. It clicks at every step. A **rocker switch** switches on when you push its top half and off when you push its bottom half; from a distance, click it to toggle.
 
 ![Widgets for a thermostat, blinds, a robot vacuum, a fan, a door lock and a speaker](/img/widgets.webp)
 
 | Widget | Domains |
 |---|---|
-| Light: on/off, brightness, color and color temperature. Touch the bulb with your finger to toggle it. | `light` |
-| Switch | `switch`, `input_boolean`, `automation` |
+| Light: on/off, a brightness knob, color and color temperature. Touch the bulb with your finger to toggle it. | `light` |
+| Switch: a rocker switch with a light that glows while it's on | `switch`, `input_boolean`, `automation` |
 | Button | `button`, `input_button`, `scene`, `script` |
 | Number | `number`, `input_number` |
 | Sensor | `sensor`, `counter` |
@@ -57,9 +59,9 @@ The app supports 40 Home Assistant domains. Widgets only show the controls a dev
 | Line chart of a sensor's history. Click a numeric sensor widget and press the chart button to add one. | `sensor` |
 | Timer | `timer` |
 | Weather forecast | `weather` |
-| Climate: target temperature, current temperature and HVAC mode | `climate` |
-| Water heater: target temperature and operation mode | `water_heater` |
-| Humidifier: target humidity, power and mode | `humidifier` |
+| Climate: a knob for the target temperature, the current temperature and HVAC mode | `climate` |
+| Water heater: a knob for the target temperature, and the operation mode | `water_heater` |
+| Humidifier: a knob for the target humidity, power and mode | `humidifier` |
 | Cover: open, stop, close and position | `cover` |
 | Fan: power, speed, preset mode and oscillation | `fan` |
 | Vacuum: start/pause, stop, return to dock, locate, spot clean, fan speed and battery | `vacuum` |

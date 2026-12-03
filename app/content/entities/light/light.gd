@@ -5,7 +5,7 @@ const Entity = preload ("../entity.gd")
 @export var color_off = Color(0.23, 0.23, 0.23)
 @export var color_on = Color(1.0, 0.85, 0.0)
 
-@onready var slider: Slider3D = $Slider
+@onready var brightness_knob: Knob3D = $Brightness
 @onready var color_wheel = $ColorWheel
 @onready var modes: Select3D = $Modes
 @onready var snap_sound = $SnapSound
@@ -74,7 +74,7 @@ func _ready():
 	)
 
 	R.effect(func(_arg):
-		_set_child_visible(slider, show_brightness.value&&brightness_supported.value)
+		_set_child_visible(brightness_knob, show_brightness.value&&brightness_supported.value)
 	)
 
 	R.effect(func(_arg):
@@ -102,7 +102,7 @@ func _ready():
 		HomeApi.set_state(entity_id, "on", attributes)
 	)
 
-	slider.on_value_changed.connect(func(new_value):
+	brightness_knob.on_value_changed.connect(func(new_value):
 		var value=new_value / 100 * 255
 		# light.turn_off rejects brightness; dimming an off light turns it on, like in Home Assistant.
 		HomeApi.set_state(entity_id, "on", {"brightness": int(value)})
@@ -128,7 +128,9 @@ func set_state(stateInfo):
 
 	if attributes.has("brightness")&&attributes["brightness"] != null:
 		brightness.value = attributes["brightness"]
-		slider.value = attributes["brightness"] / 255.0 * 100
+		# Don't fight a hand that is still turning it.
+		if not brightness_knob.is_turning():
+			brightness_knob.value = attributes["brightness"] / 255.0 * 100
 
 	if attributes.has("rgb_color")&&attributes["rgb_color"] != null:
 		color.value = Color(attributes["rgb_color"][0] / 255.0, attributes["rgb_color"][1] / 255.0, attributes["rgb_color"][2] / 255.0, 1)
@@ -144,6 +146,8 @@ func set_state(stateInfo):
 			target_color = color_off.lerp(color.value if show_color_wheel.value else color_on, brightness.value / 255.0)
 
 	_apply_visuals(target_color, active.value, true)
+	# The knob's arc is lit in the light's own colour, grey while it's off.
+	brightness_knob.accent = (color.value if color_wheel_supported.value and show_color_wheel.value else color_on) if active.value else Color(0.6, 0.6, 0.6)
 
 func _apply_visuals(target_color: Color, is_on: bool, animate: bool):
 	icon_color.value = target_color

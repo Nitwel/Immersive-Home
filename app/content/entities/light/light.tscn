@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://content/entities/light/light.gd" id="1_ykxy3"]
 [ext_resource type="Script" path="res://content/functions/movable.gd" id="4_4sfxb"]
 [ext_resource type="PackedScene" uid="uid://chrjqr4l7atrc" path="res://content/ui/components/color_wheel/color_wheel.tscn" id="5_qj75k"]
-[ext_resource type="PackedScene" uid="uid://pk5k1q8bx0rj" path="res://content/ui/components/slider/slider.tscn" id="6_mhjlm"]
+[ext_resource type="PackedScene" path="res://content/ui/components/knob/knob.tscn" id="6_mhjlm"]
 [ext_resource type="PackedScene" uid="uid://wgnowarejk5y" path="res://content/ui/components/select/select.tscn" id="7_wbegr"]
 [ext_resource type="AudioStream" uid="uid://du7ur0lu28cvn" path="res://assets/sound/finger-snap.mp3" id="8_3togy"]
 [ext_resource type="Script" path="res://content/functions/camera_follower.gd" id="9_a7u7m"]
@@ -48,11 +48,12 @@ script = ExtResource("9_a7u7m")
 enabled = false
 focus_point = NodePath("../Settings")
 
-[node name="Slider" parent="." instance=ExtResource("6_mhjlm")]
-transform = Transform3D(-4.37114e-08, -1, 0, 1, -4.37114e-08, 0, 0, 0, 1, 0.08, 0, 0)
-max = 100.0
+[node name="Brightness" parent="." instance=ExtResource("6_mhjlm")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1, 0.005, 0)
+size = Vector3(0.07, 0.07, 0.02)
 value = 100.0
-step = 1.0
+label_unit = "%"
+acceleration = 2.5
 
 [node name="ColorWheel" parent="." instance=ExtResource("5_qj75k")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.15, 0, 0)
