@@ -15,6 +15,8 @@ const DeviceUtils = preload ("res://content/ui/menu/edit/device_utils.gd")
 const ButtonScene = preload ("res://content/ui/components/button/button.tscn")
 const RingShader = preload ("./orb_ring.gdshader")
 const KnobScene = preload ("res://content/ui/components/knob/knob.tscn")
+const SensorScript = preload ("../sensor/sensor.gd")
+const WeatherScript = preload ("../weather/weather.gd")
 
 ## Holding the orb at least this long brings the touch panel to the user.
 const HOLD_TIME = 0.5
@@ -261,6 +263,8 @@ class Orb extends View:
 ## roll the wrist to turn it, a click per step, the knob gesture from afar. The main
 ## entity's knob comes first, so a lamp's brightness is right next to its orb.
 class Shortcuts extends View:
+	## The sensor sparkline reaches back this far, in seconds.
+	const TREND_WINDOW = 3 * 3600
 	const BUBBLE_SIZE = 0.046
 	const KNOB_BUBBLE_SIZE = 0.058
 	const MAX_BUBBLES = 8
@@ -310,8 +314,56 @@ class Shortcuts extends View:
 				var caption = floating_label(_content, 15, center + Vector3(0, -BUBBLE_SIZE / 2 - 0.012, 0.01))
 				caption.text = "+%d" % hidden
 
-		bounds = Rect2(-outer, -outer, outer * 2, outer * 2 + 0.04)
+		var below = _outlook(parts.main.id, -outer - 0.006) if parts.main != null else 0.0
+		bounds = Rect2(-outer, -outer - below, outer * 2, outer * 2 + 0.04 + below)
 		back = -0.006
+
+	## Under the ring, what pointing reveals of a sensor or weather device: the last
+	## hours as a sparkline with how much it changed, or today's high, low and when the
+	## weather turns. Nothing to press. Returns the height it takes below [param top].
+	func _outlook(id: String, top: float) -> float:
+		var domain = CardEntities.domain_of(id)
+		var info = state(id)
+		if domain == "sensor" and CardEntities.state_of(info).is_valid_float():
+			var line = UI.drawing(_content)
+			var color = CardEntities.sensor_color(CardEntities.attributes_of(info).get("device_class"))
+			var caption = floating_label(_content, 14, Vector3(0, top - 0.05, 0.01))
+			caption.modulate = color
+			_show_trend(id, float(CardEntities.state_of(info)), line, caption, Rect2(-0.07, top - 0.036, 0.14, 0.026), color)
+			return 0.062
+		if domain == "weather" and !CardEntities.is_unavailable(info):
+			var caption = floating_label(_content, 14, Vector3(0, top - 0.012, 0.01))
+			_show_forecast(id, info, caption)
+			return 0.026
+		return 0.0
+
+	## Static, so a view freed while the history loads isn't resumed.
+	static func _show_trend(id: String, value: float, line: MeshInstance3D, caption: Label3D, area: Rect2, color: Color):
+		var now = Time.get_unix_time_from_system()
+		var readings = await SensorScript.fetch_readings(id, TREND_WINDOW)
+		if !is_instance_valid(line):
+			return
+		readings.append(Vector2(now, value))
+		var low = INF
+		var high = -INF
+		for p in readings:
+			low = minf(low, p.y)
+			high = maxf(high, p.y)
+		if high - low < 0.001:
+			low -= 1.0
+			high += 1.0
+		var points = PackedVector2Array()
+		for p in readings:
+			if p.x >= now - TREND_WINDOW:
+				points.append(Vector2(remap(p.x, now - TREND_WINDOW, now, area.position.x, area.end.x), remap(p.y, low, high, area.position.y, area.end.y)))
+		UI.draw_line(line, points, 0.0024, color, area.position.y)
+		caption.text = SensorScript.change_text(readings, value)
+
+	static func _show_forecast(id: String, info, caption: Label3D):
+		var hourly = await HomeApi.get_forecast(id, "hourly")
+		var daily = await HomeApi.get_forecast(id, "daily")
+		if is_instance_valid(caption):
+			caption.text = WeatherScript.outlook(CardEntities.state_of(info), CardEntities.attributes_of(info), hourly, daily)
 
 	func _bubble(id: String, center: Vector3):
 		var bubble = round_button(_content, BUBBLE_SIZE, "sensors", center)

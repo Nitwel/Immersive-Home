@@ -273,6 +273,16 @@ func get_state_history(entity_ids: Array, start: String, end=null) -> Dictionary
 
 	return await api.get_state_history(entity_ids, start, end)
 
+## The forecast of a weather entity, [param type] "hourly" or "daily", oldest first:
+## [{datetime, condition, temperature, templow?, precipitation_probability?}]. Empty
+## when the adapter or the weather service has none.
+func get_forecast(entity_id: String, type: String) -> Array:
+	if has_connected() == false||api.has_method("get_forecast") == false:
+		return []
+
+	var forecast = await api.get_forecast(entity_id, type)
+	return forecast if forecast is Array else []
+
 ## Ids of all entities in [param domains], e.g. ["person", "device_tracker"].
 func get_entity_ids(domains: Array) -> Array:
 	if has_connected() == false||api.has_method("get_entity_ids") == false:

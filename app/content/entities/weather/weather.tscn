@@ -30428,56 +30428,6 @@ render_priority = 15
 sprite_frames = SubResource("SpriteFrames_71wxj")
 animation = &"partly-cloudy-day"
 
-[node name="WeatherLabel" type="Label3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.05, 0.02, 0)
-pixel_size = 0.001
-render_priority = 15
-outline_render_priority = 14
-text = "Sunny"
-font_size = 50
-outline_size = 10
-horizontal_alignment = 0
-
-[node name="TempLabel" type="Label3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.02, -0.03, 0)
-pixel_size = 0.001
-render_priority = 15
-outline_render_priority = 14
-text = "10,2 °C"
-font_size = 30
-outline_size = 6
-horizontal_alignment = 0
-
-[node name="TempIcon" type="Label3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.04, -0.03, 0)
-pixel_size = 0.001
-render_priority = 15
-outline_render_priority = 14
-text = "device_thermostat"
-font = ExtResource("3_nddfm")
-font_size = 30
-outline_size = 6
-
-[node name="HumidIcon" type="Label3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.11, -0.03, 0)
-pixel_size = 0.001
-render_priority = 15
-outline_render_priority = 14
-text = "water_drop"
-font = ExtResource("3_nddfm")
-font_size = 30
-outline_size = 6
-
-[node name="HumidLabel" type="Label3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.13, -0.03, 0)
-pixel_size = 0.001
-render_priority = 15
-outline_render_priority = 14
-text = "45 %"
-font_size = 30
-outline_size = 6
-horizontal_alignment = 0
-
 [node name="Movable" type="Node" parent="."]
 script = ExtResource("4_5wwtr")
 resizable = true

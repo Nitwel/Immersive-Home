@@ -268,6 +268,82 @@ static func dim_button(button: Button3D, dimmed: bool):
 	# Only the alpha: an accent key keeps its dark text
 	button.get_node("Body/Label").modulate.a = 0.4 if dimmed else 1.0
 
+## A flat mesh to draw lines and bars into with [method draw_line] and
+## [method draw_rects]; drawn over the card and its tiles, under text.
+static func drawing(parent: Node3D, priority := 11) -> MeshInstance3D:
+	var node = MeshInstance3D.new()
+	var material = StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.vertex_color_use_as_albedo = true
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material.render_priority = priority
+	node.material_override = material
+	node.mesh = ArrayMesh.new()
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(node)
+	return node
+
+## Adds a line through [param points] (metres, in the node's plane) as a ribbon
+## [param width] wide to [param node]'s mesh. With [param fill_to], a fill fades from
+## the line down to that height. Call [method clear_drawing] first to redraw.
+static func draw_line(node: MeshInstance3D, points: PackedVector2Array, width: float, color: Color, fill_to := INF):
+	if points.size() < 2:
+		return
+	var vertices = PackedVector3Array()
+	var colors = PackedColorArray()
+	if fill_to != INF:
+		var top = Color(color, color.a * 0.22)
+		var bottom = Color(color, 0.0)
+		for i in points.size() - 1:
+			var a = points[i]
+			var b = points[i + 1]
+			vertices.append_array([Vector3(a.x, a.y, 0), Vector3(b.x, b.y, 0), Vector3(a.x, fill_to, 0),
+				Vector3(b.x, b.y, 0), Vector3(b.x, fill_to, 0), Vector3(a.x, fill_to, 0)])
+			colors.append_array([top, top, bottom, top, bottom, bottom])
+	var sides = []
+	for i in points.size():
+		var before = points[maxi(i - 1, 0)]
+		var after = points[mini(i + 1, points.size() - 1)]
+		var normal = (after - before).orthogonal().normalized()
+		sides.append(normal * width / 2)
+	for i in points.size() - 1:
+		var a = points[i]
+		var b = points[i + 1]
+		var z = 0.0002
+		vertices.append_array([Vector3(a.x + sides[i].x, a.y + sides[i].y, z), Vector3(b.x + sides[i + 1].x, b.y + sides[i + 1].y, z),
+			Vector3(a.x - sides[i].x, a.y - sides[i].y, z), Vector3(b.x + sides[i + 1].x, b.y + sides[i + 1].y, z),
+			Vector3(b.x - sides[i + 1].x, b.y - sides[i + 1].y, z), Vector3(a.x - sides[i].x, a.y - sides[i].y, z)])
+		for j in 6:
+			colors.append(color)
+	_add_surface(node, vertices, colors)
+
+## Adds filled rectangles (Rect2, metres) to [param node]'s mesh, each in its colour of
+## [param colors] or all in one Color.
+static func draw_rects(node: MeshInstance3D, rects: Array, colors):
+	var vertices = PackedVector3Array()
+	var vertex_colors = PackedColorArray()
+	for i in rects.size():
+		var r: Rect2 = rects[i]
+		var color: Color = colors[i] if colors is Array else colors
+		vertices.append_array([Vector3(r.position.x, r.end.y, 0), Vector3(r.end.x, r.end.y, 0), Vector3(r.position.x, r.position.y, 0),
+			Vector3(r.end.x, r.end.y, 0), Vector3(r.end.x, r.position.y, 0), Vector3(r.position.x, r.position.y, 0)])
+		for j in 6:
+			vertex_colors.append(color)
+	_add_surface(node, vertices, vertex_colors)
+
+static func clear_drawing(node: MeshInstance3D):
+	(node.mesh as ArrayMesh).clear_surfaces()
+
+static func _add_surface(node: MeshInstance3D, vertices: PackedVector3Array, colors: PackedColorArray):
+	if vertices.is_empty():
+		return
+	var arrays = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_COLOR] = colors
+	(node.mesh as ArrayMesh).add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+
 ## Makes [param node] wrap its text at [param width] meters.
 static func wrap(node: Label3D, width: float):
 	node.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -327,6 +403,28 @@ static func format_day(unix: int) -> String:
 		-1: return "Yesterday"
 	var d = Time.get_datetime_dict_from_unix_time(local)
 	return "%s %d %s" % [WEEKDAYS[d.weekday], d.day, MONTHS[d.month - 1]]
+
+## "40 s", "12 min", "3 h 5 min", "2 days" for a length of time in seconds.
+static func format_duration(seconds: float) -> String:
+	var s = maxi(int(seconds), 0)
+	if s < 60:
+		return "%d s" % s
+	if s < 3600:
+		return "%d min" % floori(s / 60.0)
+	if s < 86400:
+		var minutes = floori(s / 60.0) % 60
+		return "%d h" % floori(s / 3600.0) + (" %d min" % minutes if minutes > 0 and s < 36000 else "")
+	var days = floori(s / 86400.0)
+	return "%d day%s" % [days, "" if days == 1 else "s"]
+
+## When the entity's state last changed (unix), or -1 when Home Assistant didn't say.
+static func last_changed(state_info) -> float:
+	if not state_info is Dictionary:
+		return -1.0
+	var value = state_info.get("last_changed")
+	if value is float or value is int:
+		return float(value)
+	return float(parse_timestamp(value)) if value != null else -1.0
 
 ## "just now", "5 min ago", "3 h ago", "2 days ago" (or "in ..." for the future).
 static func format_relative(unix: int) -> String:

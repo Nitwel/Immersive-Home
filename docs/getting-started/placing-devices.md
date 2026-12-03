@@ -33,9 +33,10 @@ Press **Place all** on a device to place it as one device card with all its enti
   - While off, it is a hollow ring; while unavailable, a dashed one.
   - When something needs attention, such as an unlocked door, a triggered alarm, a leak or a vacuum in error, it pulses red.
   - A ring fills as a track plays or runs down with a timer, which counts down under the orb. A fan's icon turns, faster at higher speeds.
+  - Weather shows the weather as its icon with the temperature beneath. Air quality is a leaf in the colour of its band. A door or motion sensor says what it means, like Open or Clear.
 
   Press the orb to turn the device on or off. Hold it to bring the card in front of you.
-- **A few steps away, or when you point at it**, a ring of bubbles opens around the orb, one per entity. Pressing a bubble does that entity's main action: turn it on or off, play or pause, open or close. Something with a value to set is a small knob: a light's brightness, a speaker's volume, a fan's speed, a blind's position, a thermostat's target temperature or a number. Point at it, hold the trigger and roll your wrist to turn it, one click per step, like turning a knob up close. A press without turning does the main action. Locks and alarms have no shortcut, so they can't be opened by accident from across the room.
+- **A few steps away, or when you point at it**, a ring of bubbles opens around the orb, one per entity. Pressing a bubble does that entity's main action: turn it on or off, play or pause, open or close. Something with a value to set is a small knob: a light's brightness, a speaker's volume, a fan's speed, a blind's position, a thermostat's target temperature or a number. Point at it, hold the trigger and roll your wrist to turn it, one click per step, like turning a knob up close. A press without turning does the main action. Locks and alarms have no shortcut, so they can't be opened by accident from across the room. A sensor shows the last three hours as a line under the ring, with how much it changed in the last hour. Weather shows today's high and low and when the rain starts.
 - **Within arm's reach** it becomes a panel to touch: push buttons, sliders for brightness, position or volume, and readings as tiles. Press an entity's name to open its full widget next to the card. The device's settings and diagnostics, such as firmware or signal strength, are folded into one line at the bottom.
 
 ## Moving and Removing Widgets
@@ -60,14 +61,14 @@ Some widgets have physical controls you use like real ones. A **knob** turns thr
 | Button: a push button with its name or icon | `button`, `input_button` |
 | Scene and script: what the scene sets, or whether the script is running, and a key to activate, run or stop it | `scene`, `script` |
 | Number: a knob over its range, with the lowest and highest value on its rim | `number`, `input_number` |
-| Sensor | `sensor` |
+| Sensor: the reading in the colour of what it measures, how it changed in the last hour, and the last 12 hours as a chart with their low and high. The chart key opens the full line chart. Text sensors show their text and since when. | `sensor` |
 | Counter: the count as an odometer, with keys to count down and up | `counter` |
-| Binary sensor | `binary_sensor` |
+| Binary sensor: what it means, like Open, Motion or Wet, how long it has been so, and a 12-hour timeline of when it was open or active | `binary_sensor` |
 | Media player: the cover, title and artist, how far the track has played, playback keys and a volume knob | `media_player` |
 | Camera: snapshots or a video stream with an adjustable refresh rate | `camera` |
-| Line chart of a sensor's history. Click a numeric sensor widget and press the chart button to add one. | `sensor` |
+| Line chart of a sensor's history. Press the chart key on a numeric sensor widget to add one. | `sensor` |
 | Timer: turn the knob to set the minutes, then press it to start. While the timer runs, the knob turns back down. Keys pause it, add a minute or cancel it. | `timer` |
-| Weather forecast | `weather` |
+| Weather: now, with how it feels, today's high and low and when rain starts; the next six hours and the next three days with their range | `weather` |
 | Climate: a knob for the target temperature, the current temperature and HVAC mode | `climate` |
 | Water heater: a knob for the target temperature, and the operation mode | `water_heater` |
 | Humidifier: a knob for the target humidity, power and mode | `humidifier` |
@@ -83,7 +84,9 @@ Some widgets have physical controls you use like real ones. A **knob** turns thr
 | To-do list | `todo` |
 | Calendar: the current or next event | `calendar` |
 | Person and device tracker: avatar, state and a 2D or 3D map | `person`, `device_tracker` |
-| Display only | `sun`, `zone`, `event`, `image`, `air_quality` |
+| Sun: its arc across the sky with sunrise and sunset | `sun` |
+| Air quality: the air quality index, its band and where it sits on the scale, and the pollutants measured | `air_quality` |
+| Display only | `zone`, `event`, `image` |
 
 ### Known Limitations
 

@@ -7,6 +7,7 @@ extends Node3D
 
 const DeviceCardScene = preload ("res://content/entities/device_card/device_card.tscn")
 const CardEntities = preload ("res://content/entities/device_card/card_entities.gd")
+const UI = preload ("res://content/entities/entity_ui.gd")
 
 var _failures := 0
 
@@ -28,6 +29,7 @@ func _ready():
 	_check_options()
 	_check_orb_looks()
 	_check_wrist_roll()
+	_check_readings()
 
 	print("%d failures" % _failures)
 	get_tree().quit(_failures)
@@ -173,3 +175,18 @@ func _check_wrist_roll():
 	_check(CardEntities.slider("climate.range", range).is_empty(), "a setpoint range waits for the touch view")
 	var fan = {"state": "on", "attributes": {"percentage": 66, "percentage_step": 33.333333, "supported_features": 1}}
 	_check(is_equal_approx(CardEntities.slider("fan.ceiling", fan).step, 33.333333), "a fan clicks from speed to speed")
+
+func _check_readings():
+	_check(CardEntities.binary_meaning("door", true) == "Open", "a door reads Open")
+	_check(CardEntities.binary_meaning("moisture", true) == "Wet", "a leak sensor reads Wet, not On")
+	_check(CardEntities.binary_meaning("motion", false) == "Clear", "no motion reads Clear")
+	_check(CardEntities.binary_meaning(null, true) == "On", "without a device class it is On")
+	var weather = {"state": "rainy", "attributes": {"temperature": 12.0}}
+	_check(CardEntities.value_text("weather.home", weather) == "12°", "the weather reads its temperature from afar: %s" % CardEntities.value_text("weather.home", weather))
+	_check(CardEntities.icon("weather.home", weather) == "rainy", "and its icon is the weather")
+	_check(CardEntities.aqi_from_pm25(12.4) == 57, "PM2.5 12.4 is AQI 57: %d" % CardEntities.aqi_from_pm25(12.4))
+	var air = {"state": "12.4", "attributes": {"air_quality_index": 42}}
+	_check(CardEntities.value_text("air_quality.out", air) == "AQI 42", "air quality reads its index")
+	var look = CardEntities.orb_look("air_quality.out", air)
+	_check(look.look == CardEntities.Look.ON and look.color == CardEntities.AQI_BANDS[0][2], "good air lights the leaf green")
+	_check(UI.format_duration(720) == "12 min" and UI.format_duration(3 * 3600 + 300) == "3 h 5 min", "durations read like 12 min, 3 h 5 min")

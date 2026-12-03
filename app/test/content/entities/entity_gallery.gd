@@ -119,12 +119,16 @@ func _initial_states() -> Dictionary:
 		"sensor.temperature": {"state": "21.4", "attributes": {
 			"friendly_name": "Temperature", "unit_of_measurement": "°C", "device_class": "temperature",
 			"state_class": "measurement"}},
-		"sensor.text": {"state": "Dishwasher running", "attributes": {"friendly_name": "Status"}},
+		"sensor.humidity": {"state": "46", "attributes": {
+			"friendly_name": "Bathroom humidity", "unit_of_measurement": "%", "device_class": "humidity",
+			"state_class": "measurement"}},
+		"sensor.text": {"state": "Dishwasher running", "last_changed": now - 2400, "attributes": {"friendly_name": "Status"}},
 		"sensor.unavailable": {"state": "unavailable", "attributes": {
 			"friendly_name": "Humidity", "unit_of_measurement": "%", "device_class": "humidity"}},
 
-		"binary_sensor.on": {"state": "on", "attributes": {"friendly_name": "Window open", "device_class": "window"}},
-		"binary_sensor.off": {"state": "off", "attributes": {"friendly_name": "Motion", "device_class": "motion"}},
+		"binary_sensor.on": {"state": "on", "last_changed": now - 720, "attributes": {"friendly_name": "Front door", "device_class": "door"}},
+		"binary_sensor.off": {"state": "off", "last_changed": now - 1500, "attributes": {"friendly_name": "Hallway", "device_class": "motion"}},
+		"binary_sensor.leak": {"state": "on", "last_changed": now - 180, "attributes": {"friendly_name": "Under the sink", "device_class": "moisture"}},
 		"binary_sensor.unavailable": {"state": "unavailable", "attributes": {"friendly_name": "Door"}},
 
 		"media_player.playing": {"state": "playing", "attributes": {
@@ -312,7 +316,7 @@ func _local(unix: float) -> String:
 func _weather(state: String, temperature: float, humidity: int) -> Dictionary:
 	return {"state": state, "attributes": {
 		"friendly_name": "Weather " + state, "temperature": temperature, "temperature_unit": "°C",
-		"humidity": humidity, "pressure": 1013, "wind_speed": 12.0}}
+		"humidity": humidity, "pressure": 1013, "wind_speed": 12.0, "apparent_temperature": temperature - 1.2}}
 
 const WEATHER_STATES = ["clear-night", "cloudy", "fog", "hail", "lightning", "lightning-rainy", "partlycloudy",
 	"pouring", "rainy", "snowy", "snowy-rainy", "sunny", "windy", "windy-variant", "exceptional"]
@@ -352,8 +356,8 @@ func _build_gallery():
 	_entity_cell("Light", [["RGB + effects", "light.rgb"], ["Dimmable", "light.dimmable"],
 		["On/off (off)", "light.onoff"], ["Settings open", "light.settings", true]])
 	_entity_cell("Switch", [["On", "switch.on"], ["Off", "switch.off"], ["Unavailable", "switch.unavailable"]])
-	_entity_cell("Sensor", [["Numeric", "sensor.temperature"], ["Text", "sensor.text"], ["Unavailable", "sensor.unavailable"]])
-	_entity_cell("Binary sensor", [["On", "binary_sensor.on"], ["Off", "binary_sensor.off"], ["Unavailable", "binary_sensor.unavailable"]])
+	_entity_cell("Sensor", [["Numeric", "sensor.temperature"], ["Humidity", "sensor.humidity"], ["Text", "sensor.text"], ["Unavailable", "sensor.unavailable"]])
+	_entity_cell("Binary sensor", [["Door open", "binary_sensor.on"], ["Motion clear", "binary_sensor.off"], ["Leak", "binary_sensor.leak"], ["Unavailable", "binary_sensor.unavailable"]])
 	_entity_cell("Media player", [["Playing", "media_player.playing"], ["Paused", "media_player.paused"],
 		["Off", "media_player.off"], ["Settings open", "media_player.settings", true]])
 	_entity_cell("Camera", [["No picture", "camera.idle"], ["Unavailable", "camera.unavailable"], ["Settings open", "camera.settings", true]])
@@ -425,6 +429,17 @@ func _build_gallery():
 		orbs.append([entry[0], "device_card.orb_" + entry[1].replace(".", "_"), false, null,
 			{"title": entry[0], "icon": entry[2], "preview_stage": 0, "children": [{"id": entry[1]}]}])
 	_entity_cell("Orb states", orbs)
+	# Readings from afar: the value at a glance, the trend or the outlook when pointed at
+	var climate_sensor = {"title": "Bathroom", "icon": "thermostat", "children": [{"id": "sensor.temperature"}, {"id": "sensor.humidity"}]}
+	var weather = {"title": "Weather", "icon": "partly_cloudy_day", "children": [{"id": "weather.sunny"}]}
+	_entity_cell("Sensors from afar", [
+		["Climate sensor: far", "device_card.climate_orb", false, null, climate_sensor.merged({"preview_stage": 0})],
+		["Climate sensor: pointed at", "device_card.climate_shortcuts", false, null, climate_sensor.merged({"preview_stage": 1})],
+		["Weather: far", "device_card.weather_orb", false, null, weather.merged({"preview_stage": 0})],
+		["Weather: pointed at", "device_card.weather_shortcuts", false, null, weather.merged({"preview_stage": 1})],
+		["Air: far", "device_card.air_orb", false, null, {"title": "Outside air", "icon": "air", "preview_stage": 0, "children": [{"id": "air_quality.outside"}]}],
+		["Door: far", "device_card.door_orb", false, null, {"title": "Front door", "icon": "door_front", "preview_stage": 0, "children": [{"id": "binary_sensor.on"}]}],
+	])
 
 	if _args.has("edge-cases"):
 		_add_edge_case_states()

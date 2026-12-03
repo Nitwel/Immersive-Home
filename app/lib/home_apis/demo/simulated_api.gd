@@ -29,7 +29,11 @@ func _init(initial_states: Dictionary = {}):
 		entities[id] = _normalize(initial_states[id])
 
 func _normalize(state: Dictionary) -> Dictionary:
-	return {"state": str(state.get("state", "unknown")), "attributes": state.get("attributes", {}).duplicate(true)}
+	# Like Home Assistant: when the state last changed (unix). Fixtures can set it; an hour
+	# ago otherwise.
+	var changed = state.get("last_changed", Time.get_unix_time_from_system() - 3600.0)
+	return {"state": str(state.get("state", "unknown")), "attributes": state.get("attributes", {}).duplicate(true),
+		"last_changed": changed}
 
 # ---------------------------------------------------------------------------
 # Adapter interface used by HomeApi
@@ -163,10 +167,61 @@ func get_state_history(entity_ids: Array, start: String, _end = null) -> Diction
 				entry_attrs.latitude = p.x
 				entry_attrs.longitude = p.y
 				entries.append({"state": current.state, "attributes": entry_attrs, "time": from + t * (now - from)})
+		elif id.begins_with("binary_sensor."):
+			entries = _binary_history(id, current, from)
 		else:
 			entries.append({"state": current.state, "attributes": attrs.duplicate(), "time": now})
 		history[id] = entries
 	return history
+## Made-up on/off history of a binary sensor since [param from]: short spells of on
+## (a door opened, motion) between longer ones of off, ending in its current state.
+func _binary_history(id: String, current: Dictionary, from: float) -> Array:
+	var rng = RandomNumberGenerator.new()
+	rng.seed = hash(id)
+	var motion = current.attributes.get("device_class") in ["motion", "occupancy", "presence"]
+	var t: float = current.get("last_changed", Time.get_unix_time_from_system() - 3600.0)
+	var state: String = current.state
+	var entries = [{"state": state, "attributes": current.attributes.duplicate(), "time": t}]
+	while t > from:
+		state = "off" if state == "on" else "on"
+		var minutes = rng.randf_range(2, 12) if state == "on" else rng.randf_range(15, 70 if motion else 160)
+		t -= minutes * 60.0
+		entries.push_front({"state": state, "attributes": current.attributes.duplicate(), "time": maxf(t, from)})
+	return entries
+
+## Made-up forecast around the current weather: the hours ahead turn to rain for a
+## while, the days ahead vary. The same for an entity every time.
+func get_forecast(entity_id: String, type: String) -> Array:
+	var current = entities.get(entity_id)
+	if current == null or not entity_id.begins_with("weather.") or current.state in ["unknown", "unavailable"]:
+		return []
+	var rng = RandomNumberGenerator.new()
+	rng.seed = hash(entity_id)
+	var base = float(current.attributes.get("temperature", 15.0))
+	var now = Time.get_unix_time_from_system()
+	var forecast = []
+	if type == "hourly":
+		var rain_from = rng.randi_range(2, 6)
+		var hour = ceilf(now / 3600.0) * 3600.0
+		for i in 24:
+			var condition = current.state
+			if i >= rain_from and i < rain_from + 3 and current.state not in ["snowy", "lightning-rainy"]:
+				condition = "rainy"
+			elif i >= rain_from + 3:
+				condition = "cloudy"
+			forecast.append({"datetime": Time.get_datetime_string_from_unix_time(int(hour + i * 3600)) + "+00:00",
+				"condition": condition, "temperature": snappedf(base + 1.5 * sin(i / 4.0) - i * 0.25, 0.1),
+				"precipitation_probability": 70 if condition == "rainy" else 5})
+	else:
+		var offset = int(Time.get_time_zone_from_system().bias) * 60
+		var midnight = floorf((now + offset) / 86400.0) * 86400.0 - offset
+		for i in 5:
+			var high = snappedf(base + (rng.randf_range(-3, 3) if i > 0 else 1.0), 0.1)
+			forecast.append({"datetime": Time.get_datetime_string_from_unix_time(int(midnight + i * 86400)) + "+00:00",
+				"condition": current.state if i == 0 else ["sunny", "partlycloudy", "rainy", "cloudy"][rng.randi_range(0, 3)],
+				"temperature": high, "templow": snappedf(high - rng.randf_range(5, 9), 0.1)})
+	return forecast
+
 ## To-do items are kept in the entity's "_items" attribute.
 func get_todo_items(entity_id: String):
 	var state = entities.get(entity_id)
@@ -188,7 +243,8 @@ func get_history(entity_id, start, interval, _end = null):
 	var data = []
 	var t = from
 	while t < now:
-		var mean = base + sin(t / 3600.0 / 3.0) * 2.0 + sin(t / 3600.0 / 11.0) * 1.0
+		# Ends at the current value
+		var mean = base + (sin(t / 3600.0 / 3.0) - sin(now / 3600.0 / 3.0)) * 2.0 + (sin(t / 3600.0 / 11.0) - sin(now / 3600.0 / 11.0)) * 1.0
 		data.append({"start": t * 1000.0, "end": (t + step) * 1000.0, "mean": mean})
 		t += step
 
@@ -205,9 +261,13 @@ func get_history(entity_id, start, interval, _end = null):
 
 ## Replaces the state of [param entity] like a Home Assistant state_changed event would.
 func update_entity(entity: String, state: Variant, attributes: Dictionary = {}, merge := true):
+	var now = Time.get_unix_time_from_system()
 	if not entities.has(entity) or not merge:
-		entities[entity] = {"state": str(state), "attributes": attributes.duplicate(true)}
+		var changed = now if not entities.has(entity) or entities[entity].state != str(state) else entities[entity].get("last_changed", now)
+		entities[entity] = {"state": str(state), "attributes": attributes.duplicate(true), "last_changed": changed}
 	else:
+		if entities[entity].state != str(state) or not entities[entity].has("last_changed"):
+			entities[entity].last_changed = now
 		entities[entity].state = str(state)
 		if attributes != entities[entity].attributes:
 			entities[entity].attributes.merge(attributes.duplicate(true), true)

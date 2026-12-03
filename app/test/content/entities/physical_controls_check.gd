@@ -1,6 +1,7 @@
 extends Node3D
 ## Checks the physical controls of the entity widgets: the switch's rocker, and the
-## knobs of the light (brightness), climate (setpoint), number, media player (volume), fan (speed), select, timer, cover (pull handle) lock (thumb-turn), push button and the alarm's keypad. Runs against the simulated
+## knobs of the light (brightness), climate (setpoint), number, media player (volume), fan (speed), select, timer, cover (pull handle) lock (thumb-turn), push button and the alarm's keypad,
+## and the reading cards (sensor, binary sensor, weather, air quality). Runs against the simulated
 ## Home Assistant. Run headless:
 ##   godot --headless res://test/content/entities/physical_controls_check.tscn
 ## Prints a PASS or FAIL line per check and quits with the number of failures.
@@ -32,6 +33,10 @@ const STATES = {
 	"counter.cups": {"state": "7", "attributes": {"friendly_name": "Cups", "step": 1, "minimum": 0}},
 	"alarm_control_panel.shed": {"state": "armed_away", "attributes": {"friendly_name": "Shed", "code_format": "number", "_code": "1234", "supported_features": 3}},
 	"select.long": {"state": "a", "attributes": {"friendly_name": "Long", "options": ["a", "b", "c", "d", "e", "f", "g"]}},
+	"sensor.room": {"state": "21.4", "attributes": {"friendly_name": "Room", "unit_of_measurement": "°C", "device_class": "temperature"}},
+	"binary_sensor.door": {"state": "on", "attributes": {"friendly_name": "Door", "device_class": "door"}},
+	"weather.home": {"state": "sunny", "attributes": {"friendly_name": "Home", "temperature": 18.2, "apparent_temperature": 17.1}},
+	"air_quality.out": {"state": "12.4", "attributes": {"friendly_name": "Out"}},
 }
 
 var _failures := 0
@@ -67,6 +72,7 @@ func _ready():
 	await _check_alarm()
 	await _check_routines()
 	await _check_counter()
+	await _check_readings()
 
 	print("%d failures" % _failures)
 	get_tree().quit(_failures)
@@ -419,3 +425,32 @@ func _check_counter():
 	shown = "".join(cups._digits.map(func(digit): return digit.text))
 	_check(calls.size() == 1 && calls[0][1] == "increment" && shown == "08", "+ counts up: %s %s" % [calls, shown])
 	cups.queue_free()
+
+func _check_readings():
+	mock.entities["binary_sensor.door"].last_changed = Time.get_unix_time_from_system() - 720
+	var door = await _spawn("binary_sensor.door")
+	_check(door.meaning_label.text == "Open" and door.since_label.text == "for 12 min",
+		"a door says Open for 12 min: %s %s" % [door.meaning_label.text, door.since_label.text])
+	_check(door.history.size() > 2, "with when it was open over the last 12 hours (%d changes)" % door.history.size())
+	mock.update_entity("binary_sensor.door", "off")
+	_check(door.meaning_label.text == "Closed" and door.since_label.text == "for 0 s", "closing it starts the time again: %s" % door.since_label.text)
+
+	var room = await _spawn("sensor.room")
+	await get_tree().process_frame
+	_check(room.value_label.text == "21.4" and room.unit_label.text == "°C", "a sensor shows its reading with the unit apart")
+	_check(room.points.size() > 10 and room.chart.visible, "and the last 12 hours as a chart (%d readings)" % room.points.size())
+	_check(room.min_label.text.begins_with("min ") and room.max_label.text.begins_with("max "), "with their low and high")
+
+	var weather = await _spawn("weather.home")
+	await get_tree().process_frame
+	_check(weather.temp_label.text == "18°" and weather.condition_label.text == "Sunny · feels 17°",
+		"the weather shows now: %s %s" % [weather.temp_label.text, weather.condition_label.text])
+	_check(weather.hour_cells.all(func(cell): return cell.hour.visible), "the next six hours")
+	_check(weather.day_rows.all(func(row): return row.day.visible), "and three days")
+	_check(weather.outlook_label.text.begins_with("H "), "and today''s high and low: %s" % weather.outlook_label.text)
+
+	var air = await _spawn("air_quality.out")
+	_check(air.value_label.text == "AQI 57" and air.band_label.text == "Moderate", "air quality works its index out from PM2.5: %s %s" % [air.value_label.text, air.band_label.text])
+
+	for node in [door, room, weather, air]:
+		node.queue_free()

@@ -59,7 +59,9 @@ func start_subscriptions():
 			for entity in packet.event.a.keys():
 				entities[entity]={
 					"state": packet.event.a[entity]["s"],
-					"attributes": packet.event.a[entity]["a"]
+					"attributes": packet.event.a[entity]["a"],
+					# Unix time of the last state change, e.g. for "open for 12 min"
+					"last_changed": packet.event.a[entity].get("lc", packet.event.a[entity].get("lu", 0.0))
 				}
 				entitiy_callbacks.call_key(entity, [entities[entity]])
 			on_connect.emit()
@@ -70,6 +72,8 @@ func start_subscriptions():
 					continue
 
 				if packet.event.c[entity].has("+"):
+					if packet.event.c[entity]["+"].has("lc"):
+						entities[entity]["last_changed"]=packet.event.c[entity]["+"]["lc"]
 					if packet.event.c[entity]["+"].has("s"):
 						entities[entity]["state"]=packet.event.c[entity]["+"]["s"]
 					if packet.event.c[entity]["+"].has("a"):
@@ -328,6 +332,28 @@ func get_history(entity_id, start, interval, end=null):
 
 func get_state_history(entity_ids: Array, start: String, end=null) -> Dictionary:
 	return await history_handler.get_state_history(entity_ids, start, end)
+
+## The forecast of a weather entity, [param type] "hourly" or "daily": [{datetime,
+## condition, temperature, templow?, precipitation_probability?}], or [] when it has none.
+func get_forecast(entity_id: String, type: String) -> Array:
+	var response = await connection.send_request_packet({
+		"type": "call_service",
+		"domain": "weather",
+		"service": "get_forecasts",
+		"service_data": {"type": type},
+		"target": {"entity_id": entity_id},
+		"return_response": true,
+	})
+	if response.status == Promise.Status.RESOLVED and response.payload.get("success") == true:
+		var result = response.payload.get("result")
+		var forecasts = result.get("response", {}) if result is Dictionary else {}
+		var forecast = forecasts.get(entity_id, {}).get("forecast") if forecasts is Dictionary else null
+		if forecast is Array:
+			return forecast
+	# Before Home Assistant 2024.3 the forecast was an attribute
+	var attributes = entities.get(entity_id, {}).get("attributes", {})
+	var old = attributes.get("forecast") if attributes is Dictionary else null
+	return old if old is Array else []
 
 ## Ids of all known entities in [param domains].
 func get_entity_ids(domains: Array) -> Array:

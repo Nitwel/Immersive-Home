@@ -54,6 +54,116 @@ const BINARY_ICONS = {
 const OPEN_CLASSES = ["door", "garage_door", "window", "opening"]
 const DETECT_CLASSES = ["motion", "occupancy", "presence", "moisture", "smoke", "gas", "sound", "vibration"]
 
+## What a binary sensor's on and off mean, by device class: a door is Open, a leak
+## sensor Wet, never just On.
+const BINARY_MEANINGS = {
+	"door": ["Open", "Closed"], "garage_door": ["Open", "Closed"], "window": ["Open", "Closed"],
+	"opening": ["Open", "Closed"], "motion": ["Motion", "Clear"], "occupancy": ["Occupied", "Clear"],
+	"presence": ["Home", "Away"], "moisture": ["Wet", "Dry"], "smoke": ["Smoke", "Clear"], "gas": ["Gas", "Clear"],
+	"carbon_monoxide": ["CO", "Clear"], "sound": ["Sound", "Quiet"], "vibration": ["Vibration", "Still"],
+	"moving": ["Moving", "Still"], "battery": ["Low", "Normal"], "battery_charging": ["Charging", "Not charging"],
+	"connectivity": ["Connected", "Disconnected"], "problem": ["Problem", "OK"], "safety": ["Unsafe", "Safe"],
+	"tamper": ["Tampered", "Clear"], "lock": ["Unlocked", "Locked"], "plug": ["Plugged in", "Unplugged"],
+	"power": ["Power", "No power"], "light": ["Light", "Dark"], "heat": ["Hot", "Normal"], "cold": ["Cold", "Normal"],
+	"running": ["Running", "Stopped"], "update": ["Update", "Up to date"],
+}
+
+## The colour a sensor's value is drawn in, by device class.
+const SENSOR_COLORS = {
+	"temperature": Color(1.0, 0.62, 0.36),
+	"humidity": Color(0.42, 0.71, 1.0), "moisture": Color(0.42, 0.71, 1.0), "precipitation": Color(0.42, 0.71, 1.0),
+	"power": Color(1.0, 0.82, 0.34), "current": Color(1.0, 0.82, 0.34), "voltage": Color(1.0, 0.82, 0.34),
+	"energy": Color(0.52, 0.86, 0.56), "battery": Color(0.52, 0.86, 0.56),
+	"illuminance": Color(1.0, 0.9, 0.52),
+	"carbon_dioxide": Color(0.42, 0.85, 0.76), "pm25": Color(0.42, 0.85, 0.76), "pm10": Color(0.42, 0.85, 0.76),
+	"aqi": Color(0.42, 0.85, 0.76), "volatile_organic_compounds": Color(0.42, 0.85, 0.76),
+	"pressure": Color(0.71, 0.66, 1.0), "atmospheric_pressure": Color(0.71, 0.66, 1.0),
+	"wind_speed": Color(0.6, 0.85, 0.95),
+}
+
+static func sensor_color(device_class) -> Color:
+	return SENSOR_COLORS.get(device_class, Color(0.93, 0.94, 0.96))
+
+## "Open", "Motion", "Wet": what the binary sensor's state means; "On"/"Off" without a
+## device class.
+static func binary_meaning(device_class, on: bool) -> String:
+	var words = BINARY_MEANINGS.get(device_class, ["On", "Off"])
+	return words[0] if on else words[1]
+
+## The colour of a binary sensor that is on: red for something to go and look at, amber
+## for an opening, cyan for presence and motion.
+static func binary_color(device_class) -> Color:
+	if device_class in ALERT_CLASSES:
+		return ALERT_COLOR
+	if device_class in ["motion", "occupancy", "presence", "sound", "vibration", "moving"]:
+		return Color(0.35, 0.82, 0.91)
+	return ON_COLOR
+
+## Weather conditions: [glyph, name, colour].
+const WEATHER = {
+	"clear-night": ["bedtime", "Clear", Color(0.78, 0.8, 1.0)],
+	"cloudy": ["cloud", "Cloudy", Color(0.78, 0.8, 0.85)],
+	"fog": ["foggy", "Fog", Color(0.78, 0.8, 0.85)],
+	"hail": ["weather_hail", "Hail", Color(0.75, 0.88, 1.0)],
+	"lightning": ["thunderstorm", "Thunder", Color(0.75, 0.66, 1.0)],
+	"lightning-rainy": ["thunderstorm", "Thunderstorm", Color(0.75, 0.66, 1.0)],
+	"partlycloudy": ["partly_cloudy_day", "Partly cloudy", Color(1.0, 0.86, 0.5)],
+	"pouring": ["rainy_heavy", "Pouring", Color(0.42, 0.71, 1.0)],
+	"rainy": ["rainy", "Rain", Color(0.42, 0.71, 1.0)],
+	"snowy": ["weather_snowy", "Snow", Color(0.88, 0.94, 1.0)],
+	"snowy-rainy": ["weather_mix", "Sleet", Color(0.75, 0.88, 1.0)],
+	"sunny": ["sunny", "Sunny", Color(1.0, 0.8, 0.3)],
+	"windy": ["air", "Windy", Color(0.6, 0.85, 0.95)],
+	"windy-variant": ["air", "Windy", Color(0.6, 0.85, 0.95)],
+	"exceptional": ["warning", "Exceptional", Color(1.0, 0.36, 0.3)],
+}
+## Conditions that count as the weather turning wet.
+const WET_WEATHER = ["rainy", "pouring", "lightning-rainy", "snowy", "snowy-rainy", "hail"]
+
+static func weather_glyph(condition: String) -> String:
+	return WEATHER.get(condition, ["partly_cloudy_day"])[0]
+
+static func weather_name(condition: String) -> String:
+	return WEATHER[condition][1] if WEATHER.has(condition) else condition.capitalize()
+
+static func weather_color(condition: String) -> Color:
+	return WEATHER.get(condition, [null, null, Color(0.93, 0.94, 0.96)])[2]
+
+## US AQI bands: [upper bound, name, colour].
+const AQI_BANDS = [
+	[50, "Good", Color(0.45, 0.85, 0.5)],
+	[100, "Moderate", Color(1.0, 0.86, 0.36)],
+	[150, "Unhealthy for some", Color(1.0, 0.6, 0.3)],
+	[200, "Unhealthy", Color(1.0, 0.36, 0.3)],
+	[300, "Very unhealthy", Color(0.72, 0.42, 0.85)],
+	[500, "Hazardous", Color(0.62, 0.22, 0.32)],
+]
+
+## Index into AQI_BANDS for an AQI value.
+static func aqi_band(aqi: float) -> int:
+	for i in AQI_BANDS.size():
+		if aqi <= AQI_BANDS[i][0]:
+			return i
+	return AQI_BANDS.size() - 1
+
+## US EPA AQI of a PM2.5 concentration (µg/m³), for sensors that only report PM2.5.
+static func aqi_from_pm25(pm25: float) -> int:
+	const POINTS = [[0.0, 9.0, 0, 50], [9.1, 35.4, 51, 100], [35.5, 55.4, 101, 150],
+		[55.5, 125.4, 151, 200], [125.5, 225.4, 201, 300], [225.5, 500.0, 301, 500]]
+	for p in POINTS:
+		if pm25 <= p[1]:
+			return roundi(remap(maxf(pm25, p[0]), p[0], p[1], p[2], p[3]))
+	return 500
+
+## The AQI of an air_quality entity: its air_quality_index, else worked out from PM2.5
+## (its state). -1 when neither is known.
+static func air_quality_index(state_info) -> int:
+	var aqi = attributes_of(state_info).get("air_quality_index")
+	if aqi != null and str(aqi).is_valid_float():
+		return roundi(float(aqi))
+	var state = state_of(state_info)
+	return aqi_from_pm25(float(state)) if state.is_valid_float() else -1
+
 static func domain_of(entity_id: String) -> String:
 	return entity_id.split(".")[0]
 
@@ -83,6 +193,10 @@ static func icon(entity_id: String, state_info) -> String:
 			return "power_settings_new"
 		"lock":
 			return "lock_open" if state_of(state_info) in ["unlocked", "open"] else "lock"
+		"weather":
+			return weather_glyph(state_of(state_info))
+		"air_quality":
+			return "eco"
 	return EntityFactory.get_entity_icon(domain)
 
 ## The entity's state in a few characters, like "21.4 °C", "On · 80 %" or "Closed".
@@ -93,13 +207,12 @@ static func value_text(entity_id: String, state_info) -> String:
 	if domain_of(entity_id) in PRESS_DOMAINS:
 		return ""
 	if domain_of(entity_id) == "binary_sensor" && !is_unavailable(state_info):
-		var on = state_of(state_info) == "on"
-		var device_class = attributes_of(state_info).get("device_class")
-		if device_class in OPEN_CLASSES:
-			return "Open" if on else "Closed"
-		if device_class in DETECT_CLASSES:
-			return "Detected" if on else "Clear"
-		return "On" if on else "Off"
+		return binary_meaning(attributes_of(state_info).get("device_class"), state_of(state_info) == "on")
+	if domain_of(entity_id) == "weather" && !is_unavailable(state_info):
+		var temperature = attributes_of(state_info).get("temperature")
+		return "%d°" % roundi(float(temperature)) if temperature != null else weather_name(state_of(state_info))
+	if domain_of(entity_id) == "air_quality" && air_quality_index(state_info) >= 0:
+		return "AQI %d" % air_quality_index(state_info)
 	if domain_of(entity_id) == "sensor":
 		var state = state_of(state_info)
 		if state.is_valid_float() && !state.is_valid_int():
@@ -335,6 +448,12 @@ static func orb_look(entity_id: String, state_info) -> Dictionary:
 			var duration = attributes.get("media_duration")
 			if state in ["playing", "paused"] and duration != null and float(duration) > 0 and attributes.get("media_position") != null:
 				look.progress = clampf(float(attributes["media_position"]) / float(duration), 0.0, 1.0)
+		"weather":
+			lit.call(weather_color(state))
+		"air_quality":
+			var aqi = air_quality_index(state_info)
+			if aqi >= 0:
+				lit.call(AQI_BANDS[aqi_band(aqi)][2])
 		"number", "input_number":
 			look.look = Look.ON
 			look.color = ON_COLOR
