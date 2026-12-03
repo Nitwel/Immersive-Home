@@ -27,6 +27,7 @@ func _ready():
 	await _check_stages()
 	_check_options()
 	_check_orb_looks()
+	_check_wrist_roll()
 
 	print("%d failures" % _failures)
 	get_tree().quit(_failures)
@@ -162,3 +163,13 @@ func _check_orb_looks():
 	var timer = {"state": "active", "attributes": {"duration": "0:10:00", "finishes_at": finishes}}
 	_check(absf(CardEntities.orb_look("timer.egg", timer).progress - 0.25) < 0.01, "a timer's ring runs down with the time left")
 	_check(CardEntities.timer_text(timer) in ["02:30", "02:29"], "and the time left floats under it: %s" % CardEntities.timer_text(timer))
+
+func _check_wrist_roll():
+	var climate = {"state": "heat", "attributes": {"temperature": 21.5, "min_temp": 7, "max_temp": 30, "target_temp_step": 0.5}}
+	var setpoint = CardEntities.slider("climate.room", climate)
+	_check(setpoint.value == 21.5 && setpoint.step == 0.5, "a thermostat's setpoint can be rolled from afar, 0.5° a click")
+	_check(CardEntities.slider_call("climate.room", 22.0) == ["temperature", {"temperature": 22.0}], "rolling it sets the temperature")
+	var range = {"state": "heat_cool", "attributes": {"target_temp_low": 20, "target_temp_high": 24}}
+	_check(CardEntities.slider("climate.range", range).is_empty(), "a setpoint range waits for the touch view")
+	var fan = {"state": "on", "attributes": {"percentage": 66, "percentage_step": 33.333333, "supported_features": 1}}
+	_check(is_equal_approx(CardEntities.slider("fan.ceiling", fan).step, 33.333333), "a fan clicks from speed to speed")

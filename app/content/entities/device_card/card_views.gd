@@ -14,6 +14,7 @@ const CardEntities = preload ("./card_entities.gd")
 const DeviceUtils = preload ("res://content/ui/menu/edit/device_utils.gd")
 const ButtonScene = preload ("res://content/ui/components/button/button.tscn")
 const RingShader = preload ("./orb_ring.gdshader")
+const KnobScene = preload ("res://content/ui/components/knob/knob.tscn")
 
 ## Holding the orb at least this long brings the touch panel to the user.
 const HOLD_TIME = 0.5
@@ -254,20 +255,29 @@ class Orb extends View:
 		back = -0.002
 
 
-## A few steps away, or pointed at: one bubble per entity around the orb. Only what a
-## single press can do; anything finer waits until the user is within reach.
+## A few steps away, or pointed at: one bubble per entity around the orb. A press does
+## the entity's one action. What has a value to set (brightness, volume, speed,
+## position, setpoint, a number) is a small knob instead: hold the trigger on it and
+## roll the wrist to turn it, a click per step, the knob gesture from afar. The main
+## entity's knob comes first, so a lamp's brightness is right next to its orb.
 class Shortcuts extends View:
 	const BUBBLE_SIZE = 0.046
+	const KNOB_BUBBLE_SIZE = 0.058
 	const MAX_BUBBLES = 8
 	## Arc length per bubble, bubble and its label included.
-	const BUBBLE_SPACING = 0.075
+	const BUBBLE_SPACING = 0.085
 	const MIN_RADIUS = 0.1
+	## Ranges with more steps than this turn faster with a quick roll.
+	const ACCELERATE_ABOVE_STEPS = 50
 
 	func build():
 		var parts = CardEntities.split(card.get_children_data())
 		# Entities that do something on a press first, readings after
-		var items = parts.primary.filter(func(child): return CardEntities.has_shortcut(child.id)) \
-			+ parts.primary.filter(func(child): return !CardEntities.has_shortcut(child.id))
+		var items = parts.primary.filter(func(child): return CardEntities.has_shortcut(child.id) or _adjustable(child.id)) \
+			+ parts.primary.filter(func(child): return !CardEntities.has_shortcut(child.id) and !_adjustable(child.id))
+		# The main entity's own value, which the orb's press can't set
+		if parts.main != null && _adjustable(parts.main.id):
+			items.push_front(parts.main)
 		var hidden = 0
 		if items.size() > MAX_BUBBLES:
 			hidden = items.size() - (MAX_BUBBLES - 1)
@@ -290,7 +300,10 @@ class Shortcuts extends View:
 			var angle = TAU * index / count
 			var center = Vector3(sin(angle) * radius, cos(angle) * radius, 0)
 			if index < items.size():
-				_bubble(items[index].id, center)
+				if _adjustable(items[index].id):
+					_knob_bubble(items[index].id, center)
+				else:
+					_bubble(items[index].id, center)
 			else:
 				var more = round_button(_content, BUBBLE_SIZE, "more_horiz", center)
 				more.on_button_up.connect(card.summon)
@@ -320,6 +333,47 @@ class Shortcuts extends View:
 			# A button has no value to show, its name tells what it does
 			caption.text = value if value != "" else DeviceUtils.fit_text(entity_name(id), 15, 0.09)
 			caption.modulate = CardEntities.ON_COLOR if active else Color.WHITE
+		)
+
+	## Whether the entity has a value to roll the wrist on right now.
+	func _adjustable(id: String) -> bool:
+		return !CardEntities.slider(id, state(id)).is_empty()
+
+	## A small knob: hold and roll the wrist to set the value; a click without turning
+	## does the entity's shortcut (switch the light, play or pause).
+	func _knob_bubble(id: String, center: Vector3):
+		var knob: Knob3D = KnobScene.instantiate()
+		knob.size = Vector3(KNOB_BUBBLE_SIZE, KNOB_BUBBLE_SIZE, 0.014)
+		knob.position = center
+		_content.add_child(knob)
+		knob.face_icon = CardEntities.icon(id, state(id))
+		var caption = floating_label(_content, 15, center + Vector3(0, -KNOB_BUBBLE_SIZE / 2 - 0.016, 0.01))
+
+		knob.on_value_changed.connect(func(value): card.set_slider(id, value))
+		knob.on_pressed.connect(func(_from_afar):
+			if CardEntities.has_shortcut(id):
+				card.run_shortcut(id)
+		)
+
+		_refreshers.append(func():
+			var info = state(id)
+			var limits = CardEntities.slider(id, info)
+			knob.disabled = limits.is_empty()
+			if !limits.is_empty() && !knob.is_turning():
+				knob.step = limits.step
+				knob.min = limits.min
+				knob.max = limits.max
+				knob.value = limits.value
+				var steps = (limits.max - limits.min) / limits.step if limits.step > 0 else INF
+				knob.acceleration = 2.0 if steps > ACCELERATE_ABOVE_STEPS else 0.0
+			knob.label_unit = ""
+			# value_format is a format string: a percent sign is written twice
+			var unit = str(limits.get("unit", ""))
+			knob.value_format = "%s" + ((" " + unit) if unit == "%" else unit).replace("%", "%%")
+			var look = CardEntities.orb_look(id, info)
+			knob.accent = look.color if look.look == CardEntities.Look.ON else Color(0.75, 0.76, 0.8)
+			knob.face_icon = CardEntities.icon(id, info)
+			caption.text = DeviceUtils.fit_text(entity_name(id), 15, 0.09)
 		)
 
 

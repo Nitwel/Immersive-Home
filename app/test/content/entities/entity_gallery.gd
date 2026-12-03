@@ -407,6 +407,8 @@ func _build_gallery():
 			{"id": "light.dimmable"}, {"id": "switch.on"}, {"id": "sensor.temperature"}, {"id": "button.text"}, {"id": "binary_sensor.on"}]}],
 		["Desk: shortcuts", "device_card.desk_shortcuts", false, null, {"title": "Desk", "icon": "lightbulb", "preview_stage": 1, "children": [
 			{"id": "light.dimmable"}, {"id": "switch.on"}, {"id": "sensor.temperature"}, {"id": "button.text"}, {"id": "binary_sensor.on"}]}],
+		["Living room: knobs from afar", "device_card.lounge_shortcuts", false, null, {"title": "Living room", "icon": "weekend", "preview_stage": 1, "children": [
+			{"id": "media_player.playing"}, {"id": "fan.ceiling"}, {"id": "climate.living_room"}, {"id": "cover.living_room_blinds"}, {"id": "switch.on"}]}],
 		["Speaker, long name", "device_card.living_room", false, null, {"title": "Living room speaker with a long name", "icon": "play_circle", "preview_stage": 2, "children": [
 			{"id": "media_player.playing"}, {"id": "sensor.temperature", "interface": "line_chart", "options": {"duration": 3600}}, {"id": "lock.front_door"}]}],
 		["Unsupported child", "device_card.partial", false, null, {"title": "Partial", "preview_stage": 2, "children": [

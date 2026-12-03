@@ -35,7 +35,7 @@ Press **Place all** on a device to place it as one device card with all its enti
   - A ring fills as a track plays or runs down with a timer, which counts down under the orb. A fan's icon turns, faster at higher speeds.
 
   Press the orb to turn the device on or off. Hold it to bring the card in front of you.
-- **A few steps away, or when you point at it**, a ring of bubbles opens around the orb, one per entity. Pressing a bubble does that entity's main action: turn it on or off, play or pause, open or close. Locks and alarms have no shortcut, so they can't be opened by accident from across the room.
+- **A few steps away, or when you point at it**, a ring of bubbles opens around the orb, one per entity. Pressing a bubble does that entity's main action: turn it on or off, play or pause, open or close. Something with a value to set is a small knob: a light's brightness, a speaker's volume, a fan's speed, a blind's position, a thermostat's target temperature or a number. Point at it, hold the trigger and roll your wrist to turn it, one click per step, like turning a knob up close. A press without turning does the main action. Locks and alarms have no shortcut, so they can't be opened by accident from across the room.
 - **Within arm's reach** it becomes a panel to touch: push buttons, sliders for brightness, position or volume, and readings as tiles. Press an entity's name to open its full widget next to the card. The device's settings and diagnostics, such as firmware or signal strength, are folded into one line at the bottom.
 
 ## Moving and Removing Widgets

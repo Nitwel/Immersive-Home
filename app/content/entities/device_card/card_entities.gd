@@ -180,7 +180,16 @@ static func slider(entity_id: String, state_info) -> Dictionary:
 			# SET_SPEED
 			if int(attributes.get("supported_features", 0)) & 1 == 0:
 				return {}
-			return {"min": 0.0, "max": 100.0, "step": 1.0, "value": float(attributes.get("percentage", 0)) if attributes.get("percentage") != null else 0.0, "unit": "%"}
+			# A detent per speed when the fan has a few
+			var fan_step = float(attributes.get("percentage_step", 1)) if attributes.get("percentage_step") != null else 1.0
+			return {"min": 0.0, "max": 100.0, "step": fan_step if fan_step >= 10 else 1.0,
+				"value": float(attributes.get("percentage", 0)) if attributes.get("percentage") != null else 0.0, "unit": "%"}
+		"climate":
+			# A single setpoint; a range needs the touch view
+			if attributes.get("temperature") == null:
+				return {}
+			return {"min": float(attributes.get("min_temp", 7)), "max": float(attributes.get("max_temp", 35)),
+				"step": float(attributes.get("target_temp_step", 0.5)), "value": float(attributes["temperature"]), "unit": "°"}
 		"number", "input_number":
 			if !state.is_valid_float():
 				return {}
@@ -206,6 +215,8 @@ static func slider_call(entity_id: String, value: float) -> Array:
 			return ["percentage", {"percentage": roundi(value)}]
 		"media_player":
 			return ["volume", {"volume_level": value / 100.0}]
+		"climate":
+			return ["temperature", {"temperature": value}]
 	return [value, {}]
 
 ## Sorts a card's saved children into the parts each stage shows:
