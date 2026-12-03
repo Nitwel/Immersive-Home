@@ -40,3 +40,6 @@ CONF_ASSIGN_AREAS = "assign_areas"
 
 # Dispatcher signal for the debug view of the tracking, after every step.
 SIGNAL_TRACKING_DEBUG = f"{DOMAIN}_tracking_debug"
+
+# Dispatcher signal when the calibration's spots or its use changed (calibration.py).
+SIGNAL_CALIBRATION_UPDATED = f"{DOMAIN}_calibration_updated"

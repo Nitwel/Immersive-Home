@@ -3134,6 +3134,12 @@ class FloorPlan3DCardEditor extends FloorPlanCardEditorBase {
  *   walls. Each change goes to the integration on top of the floor plan's revision
  *   (immersive_home/floor_plan/edit_room, save_door, delete_door; plan_edits.py) and
  *   from there to the headsets.
+ * - Scanners: the Bluetooth scanners Bermuda measures to, placed by clicking and
+ *   dragging (immersive_home/scanners/list, floor_plan/place_device; discovery.py).
+ * - Calibration: spots recorded while someone stood still with a tracked device, the
+ *   calibration fitted from them and how well it locates them
+ *   (immersive_home/calibration/*; localization/calibration.py).
+ * The tabs to place things on show a meter grid in the house frame (_gridSvg).
  * - Heatmap: where people spent their time, recorded by the integration (heatmap.py).
  * - Setup check: the tracking's debug view (debugSvg, debugPanelHtml), subscribed to
  *   only while it is shown: gathering it costs.
@@ -3146,6 +3152,7 @@ const PANEL_TABS = [
   ["zones", "Zones", "mdi:vector-square"],
   ["rooms", "Rooms", "mdi:floor-plan"],
   ["scanners", "Scanners", "mdi:bluetooth"],
+  ["calibration", "Calibration", "mdi:target"],
   ["heatmap", "Heatmap", "mdi:fire"],
   ["setup", "Setup check", "mdi:clipboard-check-outline"],
 ];
@@ -3155,6 +3162,10 @@ const HEAT_RELOAD = 60;
 const SCANNERS_RELOAD = 30;
 // How high a scanner is placed, meters, until its height is changed
 const SCANNER_HEIGHT = 1;
+// The meter grid shows every meter while meters are at least this many pixels apart
+const GRID_MIN_PIXELS = 12;
+// Tabs the meter grid is drawn on: the ones to place and draw things on
+const GRID_TABS = ["zones", "rooms", "scanners", "calibration"];
 // How far in the page zooms, times the whole plan
 const PANEL_MAX_ZOOM = 12;
 // A new door's width, meters; doors are at least MIN_DOOR_WIDTH (plan_edits.py)
@@ -3252,6 +3263,16 @@ class ImmersiveHomePanel extends HTMLElement {
     this._selectedScanner = null;
     this._placing = false;
     this._scannerHeight = SCANNER_HEIGHT;
+    // Calibration tab: immersive_home/calibration/get, the spot to record next
+    this._cal = null;
+    this._calError = null;
+    this._calDevice = null;
+    this._calSeconds = 20;
+    this._calSpot = null;
+    this._calSelected = null;
+    this._calRecording = null;
+    this._calPoll = null;
+    this._gridStep = 1;
   }
 
   set hass(hass) {
@@ -3376,6 +3397,8 @@ class ImmersiveHomePanel extends HTMLElement {
     }
 
     if (tab !== "scanners") this._placing = false;
+    if (shown && tab === "calibration") this._loadCalibration();
+    else clearTimeout(this._calPoll);
     if (shown && tab === "scanners") {
       if (!this._scannersTimer) {
         this._loadScanners();
@@ -3444,7 +3467,7 @@ class ImmersiveHomePanel extends HTMLElement {
       </div>
       <div class="main">
         <div class="map">
-          <svg class="plan" aria-label="Floor plan"></svg><div class="message"></div>
+          <svg class="plan" aria-label="Floor plan"></svg><div class="message"></div><div class="grid-legend"></div>
           <div class="zoom">
             <button class="zoom-in" title="Zoom in"><ha-icon icon="mdi:plus"></ha-icon></button>
             <button class="zoom-out" title="Zoom out"><ha-icon icon="mdi:minus"></ha-icon></button>
@@ -3553,6 +3576,7 @@ class ImmersiveHomePanel extends HTMLElement {
 
     if (!rooms.length) {
       this._svg.innerHTML = "";
+      this.shadowRoot.querySelector(".grid-legend").textContent = "";
       this._message.textContent = this._planError ||
         (this._plan === null ? "No floor plan yet. Set up your rooms in Immersive Home while it is connected to Home Assistant." : "Loading floor plan…");
       return;
@@ -3634,7 +3658,8 @@ class ImmersiveHomePanel extends HTMLElement {
     }
 
     this._applyViewBox();
-    this._svg.classList.toggle("drawing", this._drawing || (tab === "rooms" && this._addingDoor) || (tab === "scanners" && this._placing));
+    this._svg.classList.toggle("drawing", this._drawing || (tab === "rooms" && this._addingDoor) || (tab === "scanners" && this._placing) ||
+      (tab === "calibration" && !this._calRecording));
     const shape = (room) => (tab === "rooms" && this._working?.room === room.name ? this._working.polygon : room.polygon);
     // Rooms tab: occupied rooms filled, each name with its area below
     const roomInfo = new Map((this._rooms?.rooms || []).map((room) => [room.name, room]));
@@ -3655,6 +3680,9 @@ class ImmersiveHomePanel extends HTMLElement {
     else if (tab === "heatmap") zones = `<g class="zones faint">${zonesSvg(this._zones, {}, angle, u * 2.2)}</g>`;
 
     const scanners = tab === "scanners" ? this._scannersSvg(angle, u) : "";
+    const calibration = tab === "calibration" ? this._calSvg(angle, u) : "";
+    const grid = GRID_TABS.includes(tab) ? this._gridSvg(rooms, u) : "";
+    this.shadowRoot.querySelector(".grid-legend").textContent = grid ? `Grid: ${this._gridStep} m` : "";
 
     const debug = tab === "setup" && this._debugData && !this._debugData.error
       ? `<g class="debug">${debugSvg(this._debugData, rooms, angle)}</g>` : "";
@@ -3663,6 +3691,7 @@ class ImmersiveHomePanel extends HTMLElement {
       <g transform="rotate(${angle})">
         ${rooms.map((room) => `<polygon class="${roomClass(room)}" data-room="${escapeHtml(room.name)}" points="${svgPoints(shape(room))}"></polygon>`).join("")}
         ${tab === "heatmap" ? this._heatSvg(rooms) : ""}
+        ${grid}
         ${rooms.map((room) => `<polygon class="outline" points="${svgPoints(shape(room))}"></polygon>`).join("")}
         ${doors.join("")}
         ${debug}
@@ -3673,6 +3702,7 @@ class ImmersiveHomePanel extends HTMLElement {
         ${zones}
         <g class="tracked">${tracked.join("")}</g>
         ${scanners}
+        ${calibration}
         ${roomHandles}
         ${handles}
       </g>
@@ -3774,6 +3804,7 @@ class ImmersiveHomePanel extends HTMLElement {
     }
     if (this._tab === "rooms") side.innerHTML = this._roomsHtml();
     else if (this._tab === "scanners") side.innerHTML = this._scannersHtml();
+    else if (this._tab === "calibration") side.innerHTML = this._calHtml();
     else if (this._tab === "heatmap") side.innerHTML = this._heatHtml();
     else if (this._tab === "setup") {
       side.innerHTML = `<p class="hint">What the tracking of phones, watches and mmWave sensors works with, live.
@@ -3969,6 +4000,15 @@ class ImmersiveHomePanel extends HTMLElement {
       const position = scanner && this._scannerPosition(scanner);
       if (position) await this._placeScanner(scanner.device_id, [position[0], position[2]], height);
       else this._scannerHeight = height;
+    } else if (target.matches(".cal-device")) {
+      this._calDevice = target.value;
+      target.blur();
+    } else if (target.matches(".cal-seconds")) {
+      this._calSeconds = Number(target.value) || 20;
+      target.blur();
+    } else if (target.matches(".cal-use")) {
+      await this._call({ type: "immersive_home/calibration/use", use: target.checked }, "change the calibration");
+      await this._loadCalibration();
     } else if (target.matches(".assign-areas")) {
       await this._call({ type: "immersive_home/options/set", assign_areas: target.checked }, "change the option");
     } else if (target.matches(".heat-days")) {
@@ -3989,6 +4029,26 @@ class ImmersiveHomePanel extends HTMLElement {
     const device = event.target.closest("[data-device]");
     if (device) {
       navigate(`/config/devices/device/${device.dataset.device}`);
+      return;
+    }
+    if (event.target.closest(".cal-record")) {
+      this._recordSpot();
+      return;
+    }
+    const deleteSpot = event.target.closest("[data-delete-spot]");
+    if (deleteSpot) {
+      this._deleteSpot(deleteSpot.dataset.deleteSpot);
+      return;
+    }
+    const spotRow = event.target.closest("[data-spot-row]");
+    if (spotRow) {
+      this._selectSpot(spotRow.dataset.spotRow === this._calSelected ? null : spotRow.dataset.spotRow);
+      return;
+    }
+    if (event.target.closest(".cal-clear")) {
+      if (!window.confirm("Forget every recorded spot, and so the calibration?")) return;
+      await this._call({ type: "immersive_home/calibration/clear" }, "clear the calibration");
+      await this._loadCalibration();
       return;
     }
     const scannerHead = event.target.closest(".scanner-head");
@@ -4156,6 +4216,7 @@ class ImmersiveHomePanel extends HTMLElement {
     if (this._tab === "zones") this._zonePointerDown(event);
     else if (this._tab === "rooms") this._roomPointerDown(event);
     else if (this._tab === "scanners") this._scannerPointerDown(event);
+    else if (this._tab === "calibration") this._calPointerDown(event);
     else this._startPan(event, null);
     this._renderMap();
   }
@@ -4424,6 +4485,16 @@ class ImmersiveHomePanel extends HTMLElement {
   _key(event) {
     const typing = event.composedPath().some((element) => ["INPUT", "SELECT", "TEXTAREA"].includes(element.tagName));
     if (typing) return;
+    if (this._tab === "calibration") {
+      if (event.key !== "Escape") return;
+      if (this._calSelected) this._selectSpot(null);
+      else if (this._calSpot && !this._calRecording) {
+        this._calSpot = null;
+        this._renderMap();
+        this._renderSide();
+      }
+      return;
+    }
     if (this._tab === "scanners") {
       if (event.key !== "Escape") return;
       if (this._drag) this._cancelDrag();
@@ -4716,6 +4787,226 @@ class ImmersiveHomePanel extends HTMLElement {
     await this._loadScanners();
   }
 
+  // The meter grid: in the house frame, a line every meter (every 5 m only when
+  // meters would be too close on screen), every 5 m stronger.
+
+  _gridSvg(rooms, u) {
+    const points = rooms.flatMap((room) => room.polygon);
+    if (!points.length) return "";
+    const pixelsPerMeter = 7 / u;
+    const step = pixelsPerMeter >= GRID_MIN_PIXELS ? 1 : 5;
+    const xs = points.map((p) => Number(p[0]));
+    const zs = points.map((p) => Number(p[1]));
+    // Reaches past the house, for panning and zooming out
+    const pad = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs), 4);
+    const [x0, x1] = [Math.floor((Math.min(...xs) - pad) / 5) * 5, Math.ceil((Math.max(...xs) + pad) / 5) * 5];
+    const [z0, z1] = [Math.floor((Math.min(...zs) - pad) / 5) * 5, Math.ceil((Math.max(...zs) + pad) / 5) * 5];
+    const lines = [];
+    for (let x = x0; x <= x1; x += step) lines.push(`<line class="${x % 5 === 0 ? "major" : "minor"}" x1="${x}" y1="${z0}" x2="${x}" y2="${z1}"></line>`);
+    for (let z = z0; z <= z1; z += step) lines.push(`<line class="${z % 5 === 0 ? "major" : "minor"}" x1="${x0}" y1="${z}" x2="${x1}" y2="${z}"></line>`);
+    this._gridStep = step;
+    return `<g class="grid">${lines.join("")}</g>`;
+  }
+
+  // Calibration: spots where someone stood with a tracked device while its distances
+  // were recorded (immersive_home/calibration/*, calibration.py)
+
+  async _loadCalibration() {
+    if (!this._hass) return;
+    try {
+      this._cal = await this._hass.callWS({ type: "immersive_home/calibration/get" });
+      this._calError = null;
+      const devices = this._cal.devices || [];
+      if (!devices.some((device) => device.id === this._calDevice)) this._calDevice = devices[0]?.id || null;
+      if (this._calSelected && !this._cal.spots.some((spot) => spot.id === this._calSelected)) this._calSelected = null;
+    } catch (err) {
+      this._calError = `Could not load the calibration: ${err?.message || err?.code || err}`;
+    }
+    // Recorded from another page, or this one was reloaded meanwhile: look again soon
+    clearTimeout(this._calPoll);
+    if (this._cal?.recording && !this._calRecording && this._tab === "calibration") {
+      this._calPoll = setTimeout(() => this._loadCalibration(), 2000);
+    }
+    if (this._tab === "calibration") {
+      this._renderMap();
+      this._renderSide();
+    }
+  }
+
+  _calSvg(angle, u) {
+    const cal = this._cal;
+    if (!cal) return "";
+    const f = (n) => Number(n).toFixed(3);
+    const label = (x, z, text, dy, cls) =>
+      `<text class="${cls}" transform="translate(${f(x)} ${f(z)}) rotate(${-angle})" y="${f(dy)}" style="font-size:${f(u * 1.8)}px">${escapeHtml(text)}</text>`;
+    const scanners = (cal.scanners || []).map((scanner) => {
+      const [x, , z] = scanner.position;
+      return `<g class="cal-scanner"><rect x="${f(x - u)}" y="${f(z - u)}" width="${f(u * 2)}" height="${f(u * 2)}"></rect>${label(x, z, scanner.name, u * 3.6, "cal-scanner-name")}</g>`;
+    }).join("");
+    const evaluation = cal.evaluation?.spots || {};
+    const spots = cal.spots.map((spot, i) => {
+      const [x, z] = spot.position;
+      const result = evaluation[spot.id] || {};
+      const estimate = (point, cls) => point
+        ? `<line class="cal-miss ${cls}" x1="${f(x)}" y1="${f(z)}" x2="${f(point[0])}" y2="${f(point[1])}"></line><circle class="cal-estimate ${cls}" cx="${f(point[0])}" cy="${f(point[1])}" r="${f(u * 0.9)}"></circle>`
+        : "";
+      return `<g class="cal-spot${spot.id === this._calSelected ? " selected" : ""}" data-spot="${escapeHtml(spot.id)}">
+        ${estimate(result.before, "before")}${estimate(result.after, "after")}
+        <circle class="cal-spot-dot" cx="${f(x)}" cy="${f(z)}" r="${f(u * 1.6)}"><title>Spot ${i + 1}: ${escapeHtml(spot.device_name)}</title></circle>
+        <text class="cal-spot-number" transform="translate(${f(x)} ${f(z)}) rotate(${-angle})" dy="0.35em" style="font-size:${f(u * 1.8)}px">${i + 1}</text>
+      </g>`;
+    }).join("");
+    let here = "";
+    const pending = this._calRecording?.position || cal.recording?.position || this._calSpot;
+    if (pending) {
+      const [x, z] = pending;
+      const r = u * 2.2;
+      here = `<g class="cal-here${this._calRecording || cal.recording ? " recording" : ""}">
+        <circle cx="${f(x)}" cy="${f(z)}" r="${f(r)}"></circle>
+        <line x1="${f(x - r * 1.6)}" y1="${f(z)}" x2="${f(x + r * 1.6)}" y2="${f(z)}"></line>
+        <line x1="${f(x)}" y1="${f(z - r * 1.6)}" x2="${f(x)}" y2="${f(z + r * 1.6)}"></line></g>`;
+    }
+    return `${scanners}${spots}${here}`;
+  }
+
+  _calHtml() {
+    const intro = `<div class="heading">Calibration</div>
+      <p class="hint">Teaches the tracking how your scanners, walls and phones really behave. Stand still with a tracked phone or watch, click on the plan where you stand, and record. Do it at 5 or more spots spread over your rooms.</p>`;
+    if (this._calError) return `${intro}<p class="hint">${escapeHtml(this._calError)}</p>`;
+    const cal = this._cal;
+    if (!cal) return `${intro}<p class="hint">Loading…</p>`;
+
+    const devices = cal.devices || [];
+    const recording = this._calRecording || (cal.recording ? { seconds: cal.recording.seconds } : null);
+    const room = this._calSpot ? this._roomAt(this._calSpot) : null;
+    let form;
+    if (!devices.length) {
+      form = `<p class="hint">No placed scanner measures a phone or watch yet. Place your scanners on the <b>Scanners</b> tab and enable Bermuda's <b>Distance to</b> sensors first.</p>`;
+    } else if (recording) {
+      form = `<div class="cal-progress"><span style="width:${this._calProgress()}%"></span></div>
+        <p class="hint"><b>Recording…</b> Stand still at the spot, holding the device as you usually carry it.</p>`;
+    } else {
+      form = `
+        <label>Device <select class="cal-device">${devices.map((device) => `<option value="${escapeHtml(device.id)}"${device.id === this._calDevice ? " selected" : ""}>${escapeHtml(device.name)}</option>`).join("")}</select></label>
+        <label>Record for <select class="cal-seconds">${[20, 40, 60].map((s) => `<option value="${s}"${s === this._calSeconds ? " selected" : ""}>${s} seconds</option>`).join("")}</select></label>
+        <p class="hint">${this._calSpot
+          ? `Spot: <b>${escapeHtml(room?.name || "?")}</b>, ${this._calSpot.map((v) => v.toFixed(2)).join(", ")} m. Click elsewhere to move it.`
+          : "Click on the plan where you stand."}</p>
+        <button class="small-button cal-record"${this._calSpot && this._calDevice ? "" : " disabled"}><ha-icon icon="mdi:record-circle-outline"></ha-icon>Record here</button>`;
+    }
+
+    const evaluation = cal.evaluation;
+    const spotsResult = evaluation?.spots || {};
+    const meters = (value) => (value === null || value === undefined ? "–" : `${Number(value).toFixed(1)} m`);
+    const rows = cal.spots.map((spot, i) => {
+      const result = spotsResult[spot.id] || {};
+      const where = this._roomAt(spot.position)?.name || "?";
+      const error = result.error_before !== undefined
+        ? `<span class="cal-error" title="How far off the spot is located, without → with the calibration">${meters(result.error_before)}${result.error_after !== undefined ? ` → ${meters(result.error_after)}` : ""}</span>`
+        : `<span class="cal-error muted">not heard</span>`;
+      return `<div class="cal-row${spot.id === this._calSelected ? " selected" : ""}" data-spot-row="${escapeHtml(spot.id)}">
+        <span class="spot-number">${i + 1}</span>
+        <span class="name">${escapeHtml(where)}<span class="muted"> · ${escapeHtml(spot.device_name)}</span></span>
+        <span class="count" title="Scanners that heard it">${spot.heard}/${spot.scanners}</span>
+        ${error}
+        <button class="icon" data-delete-spot="${escapeHtml(spot.id)}" title="Delete the spot"><ha-icon icon="mdi:delete"></ha-icon></button></div>`;
+    }).join("");
+
+    let results = "";
+    const needed = (cal.min_spots || 3) - cal.spots.length;
+    if (needed > 0) {
+      results = `<p class="hint">Record ${needed} more spot${needed === 1 ? "" : "s"} to calibrate.</p>`;
+    } else if (evaluation && evaluation.wall_loss !== null) {
+      const db = (value) => `${value > 0 ? "+" : ""}${Number(value).toFixed(1)} dB`;
+      results = `
+        <div class="subheading">Result</div>
+        ${evaluation.error_before !== null && evaluation.error_after !== null
+          ? `<p class="cal-summary">The spots are located <b>${meters(evaluation.error_before)}</b> off on average without the calibration, <b>${meters(evaluation.error_after)}</b> with it.</p>
+             <p class="hint">${evaluation.left_out ? "Each spot is located with a calibration made from the other spots, as a new spot would be." : "Measured on the spots the calibration is made from: record more spots for a fair measure."}</p>`
+          : ""}
+        <div class="cal-table">
+          <span>Walls</span><span>${Number(evaluation.wall_loss).toFixed(1)} dB each <span class="muted">(default 5)</span></span>
+          ${evaluation.scanner_offsets.map((s) => `<span>${escapeHtml(s.name)}</span><span>${db(s.offset)}</span>`).join("")}
+          ${evaluation.device_offsets.map((d) => `<span>${escapeHtml(d.name)}</span><span>${db(d.offset)}</span>`).join("")}
+        </div>
+        <p class="hint">A scanner with + hears louder than the others, a device with + sends louder than Bermuda expects.</p>`;
+    }
+
+    return `${intro}${form}
+      <div class="subheading">Spots${cal.spots.length ? ` (${cal.spots.length})` : ""}</div>
+      ${rows || `<p class="hint">No spots yet.</p>`}
+      ${results}
+      <div class="option">
+        <label class="check"><input type="checkbox" class="cal-use"${cal.use ? " checked" : ""}> Use the calibration for tracking</label>
+        <button class="delete cal-clear"${cal.spots.length ? "" : " disabled"}><ha-icon icon="mdi:delete"></ha-icon>Clear calibration</button>
+      </div>`;
+  }
+
+  _calProgress() {
+    const recording = this._calRecording;
+    if (!recording) return 0;
+    return clamp(((Date.now() - recording.started) / (recording.seconds * 1000)) * 100, 0, 100).toFixed(1);
+  }
+
+  _calPointerDown(event) {
+    const spot = event.target.closest("[data-spot]");
+    if (spot) {
+      this._startPan(event, () => this._selectSpot(spot.dataset.spot === this._calSelected ? null : spot.dataset.spot));
+      return;
+    }
+    const floor = this._floorPoint(event).map(snap);
+    this._startPan(event, () => {
+      if (this._calRecording) return;
+      if (!this._roomAt(floor)) {
+        this._setStatus("Click inside a room, where you stand.");
+        return;
+      }
+      this._setStatus("");
+      this._calSpot = floor;
+      this._calSelected = null;
+      this._renderMap();
+      this._renderSide();
+    });
+  }
+
+  _selectSpot(id) {
+    this._calSelected = id;
+    this._renderMap();
+    this._renderSide();
+  }
+
+  async _recordSpot() {
+    if (!this._calSpot || !this._calDevice || this._calRecording) return;
+    const position = this._calSpot.map((v) => Number(v.toFixed(3)));
+    this._calRecording = { started: Date.now(), seconds: this._calSeconds, position };
+    this._renderMap();
+    this._renderSide();
+    const bar = () => {
+      const span = this.shadowRoot.querySelector(".cal-progress span");
+      if (span) span.style.width = `${this._calProgress()}%`;
+    };
+    const timer = setInterval(bar, 250);
+    const result = await this._call(
+      { type: "immersive_home/calibration/record", device_id: this._calDevice, position, seconds: this._calSeconds },
+      "record the spot",
+    );
+    clearInterval(timer);
+    this._calRecording = null;
+    if (result?.spot) {
+      this._calSpot = null;
+      this._calSelected = result.spot.id;
+      if (!result.spot.heard) this._setStatus("No scanner heard the device at this spot: is it awake, and are its Distance to sensors enabled?");
+    }
+    await this._loadCalibration();
+  }
+
+  async _deleteSpot(id) {
+    const index = (this._cal?.spots || []).findIndex((spot) => spot.id === id);
+    if (index === -1 || !window.confirm(`Delete spot ${index + 1}?`)) return;
+    await this._call({ type: "immersive_home/calibration/delete_spot", spot_id: id }, "delete the spot");
+    await this._loadCalibration();
+  }
+
   _newName() {
     const names = new Set(this._zones.map((zone) => zone.name));
     let n = this._zones.length + 1;
@@ -4977,6 +5268,56 @@ const PANEL_STYLES = `
   .scanner-card { fill: var(--card-background-color, #fff); stroke: var(--secondary-text-color); stroke-width: 1.5px; vector-effect: non-scaling-stroke; pointer-events: none; }
   .scanner-row.missing .room-head { cursor: default; }
   .scanner-row.missing .hint { margin: 4px 0 0 18px; }
+  /* Meter grid */
+  .grid line { stroke: var(--primary-text-color); vector-effect: non-scaling-stroke; pointer-events: none; }
+  .grid .minor { stroke-opacity: 0.07; stroke-width: 1px; }
+  .grid .major { stroke-opacity: 0.16; stroke-width: 1px; }
+  .grid-legend {
+    position: absolute;
+    left: 12px;
+    bottom: 12px;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-size: 12px;
+    color: var(--secondary-text-color);
+    background: color-mix(in srgb, var(--card-background-color, #fff) 85%, transparent);
+    pointer-events: none;
+  }
+  .grid-legend:empty { display: none; }
+  /* Calibration */
+  .cal-scanner rect { fill: var(--secondary-text-color); stroke: var(--card-background-color, #fff); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+  .cal-scanner-name { text-anchor: middle; fill: var(--secondary-text-color); paint-order: stroke; stroke: var(--card-background-color, #fff); stroke-width: 3px; vector-effect: non-scaling-stroke; }
+  .cal-scanner, .cal-miss, .cal-estimate, .cal-spot-number, .cal-here { pointer-events: none; }
+  .cal-spot { cursor: pointer; }
+  .cal-spot-dot { fill: var(--primary-color); stroke: var(--card-background-color, #fff); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+  .cal-spot.selected .cal-spot-dot { stroke: var(--primary-text-color); stroke-width: 2.5px; }
+  .cal-spot-number { text-anchor: middle; fill: var(--text-primary-color, #fff); font-weight: 600; }
+  .cal-miss { stroke-width: 1.5px; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+  .cal-miss.before { stroke: var(--secondary-text-color); }
+  .cal-miss.after { stroke: var(--success-color, #43a047); }
+  .cal-estimate.before { fill: none; stroke: var(--secondary-text-color); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+  .cal-estimate.after { fill: var(--success-color, #43a047); }
+  .cal-spot:not(.selected) .cal-miss, .cal-spot:not(.selected) .cal-estimate { opacity: 0.45; }
+  .cal-here circle { fill: color-mix(in srgb, var(--accent-color, #ff9800) 25%, transparent); stroke: var(--accent-color, #ff9800); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+  .cal-here line { stroke: var(--accent-color, #ff9800); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+  .cal-here.recording circle { animation: cal-pulse 1s ease-in-out infinite alternate; }
+  @keyframes cal-pulse { from { fill-opacity: 0.2; } to { fill-opacity: 0.9; } }
+  .cal-progress { height: 8px; border-radius: 4px; background: var(--divider-color); overflow: hidden; }
+  .cal-progress span { display: block; height: 100%; background: var(--accent-color, #ff9800); transition: width 0.25s linear; }
+  .cal-row { display: flex; align-items: center; gap: 8px; padding: 4px; border-radius: 6px; font-size: 13px; cursor: pointer; --mdc-icon-size: 18px; }
+  .cal-row:hover { background: var(--secondary-background-color); }
+  .cal-row.selected { background: color-mix(in srgb, var(--primary-color) 14%, transparent); }
+  .cal-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cal-row .count { color: var(--secondary-text-color); }
+  .spot-number {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 20px; height: 20px; border-radius: 50%; flex: none;
+    background: var(--primary-color); color: var(--text-primary-color, #fff); font-size: 11px; font-weight: 600;
+  }
+  .cal-error { white-space: nowrap; }
+  .cal-summary { margin: 4px 0; }
+  .cal-table { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 13px; }
+  .cal-table > span:nth-child(even) { text-align: right; font-variant-numeric: tabular-nums; }
   .door-row { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 6px; font-size: 13px; cursor: pointer; --mdc-icon-size: 18px; }
   .door-row .name { flex: 1; }
   .door-row.selected { background: color-mix(in srgb, var(--primary-color) 18%, transparent); }

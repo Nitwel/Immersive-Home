@@ -42,9 +42,11 @@ from .const import (
     SIGNAL_FLOOR_PLAN_UPDATED,
     SIGNAL_ROOM_PRESENCE_UPDATED,
     SIGNAL_TRACKED_DEVICES_UPDATED,
+    SIGNAL_CALIBRATION_UPDATED,
     SIGNAL_TRACKING_DEBUG,
     SIGNAL_TRACKING_UPDATED,
 )
+from .calibration import Calibration
 from .floor_plan import FloorPlan
 from .heatmap import Heatmap
 from .localization import Localizer, discover, discover_mmwave
@@ -104,12 +106,24 @@ def async_devices(hass: HomeAssistant) -> list[dict]:
 class Tracking:
     """Feeds Bermuda's distance sensors to the localizer and publishes its estimates."""
 
-    def __init__(self, hass: HomeAssistant, floor_plan: FloorPlan, zones: Zones, heatmap: Heatmap | None = None) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        floor_plan: FloorPlan,
+        zones: Zones,
+        heatmap: Heatmap | None = None,
+        calibration: Calibration | None = None,
+    ) -> None:
         self._hass = hass
         self._floor_plan = floor_plan
         self._zones = zones
         # Where people spend their time, gets every step
         self._heatmap = heatmap
+        # Fitted from spots recorded on the page, used while turned on
+        self._calibration = calibration
+        # The placed scanners and Bermuda's attenuation, as the last setup found them
+        self._scanners: list[dict] = []
+        self._attenuation_used = DEFAULT_ATTENUATION
         # Who is in which zone, see localization.zones
         self._zone_tracker = ZonePresence()
         self._zone_presence: dict[str, dict] = {}
@@ -191,6 +205,7 @@ class Tracking:
     def async_start(self) -> None:
         self._unsubs += [
             async_dispatcher_connect(self._hass, SIGNAL_FLOOR_PLAN_UPDATED, self._changed),
+            async_dispatcher_connect(self._hass, SIGNAL_CALIBRATION_UPDATED, self._calibration_changed),
             self._hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._changed),
             self._hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._changed),
             async_track_time_interval(self._hass, self._async_step, STEP),
@@ -198,6 +213,22 @@ class Tracking:
             async_at_started(self._hass, self._changed),
         ]
         self._unsub_stop = self._hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self._stopping)
+
+    @property
+    def scanners(self) -> list[dict]:
+        """The placed scanners the last setup found, see discovery.discover."""
+        return self._scanners
+
+    @property
+    def attenuation(self) -> float:
+        """Bermuda's attenuation the last setup found."""
+        return self._attenuation_used
+
+    @callback
+    def _calibration_changed(self) -> None:
+        # Recording a spot doesn't change it, only its spots and its use do.
+        if self._calibration is None or self._calibration.recording is None:
+            self._changed()
 
     @callback
     def _changed(self, *_args: Any) -> None:
@@ -232,6 +263,8 @@ class Tracking:
         scanners = discover(plan, devices) if plan else []
         mmwave = discover_mmwave(plan, devices) if plan else []
         attenuation = self._attenuation()
+        self._scanners = scanners
+        self._attenuation_used = attenuation
 
         tracked = {}
         for scanner in scanners:
@@ -268,7 +301,8 @@ class Tracking:
 
         # Precomputing the wall grids takes a while.
         localizer = await self._hass.async_add_executor_job(
-            lambda: Localizer(plan, scanners, mmwave, attenuation=attenuation)
+            lambda: Localizer(plan, scanners, mmwave, attenuation=attenuation,
+                              calibration=self._calibration.applied(plan, attenuation) if self._calibration else None)
         )
         if generation != self._generation:
             return

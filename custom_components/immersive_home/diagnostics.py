@@ -49,5 +49,6 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
         "zone_presence": tracking.zone_presence,
         # Whether it records and how much, not where people were
         "heatmap": hass.data[DOMAIN]["heatmap"].summary(),
+        "calibration": hass.data[DOMAIN]["calibration"].summary(),
         "tracking": tracking.debug_data,
     }

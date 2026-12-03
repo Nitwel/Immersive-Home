@@ -49,10 +49,18 @@ class Localizer:
         attenuation: float = 3.0,
         particle_count: int = 300,
         seed: int | None = None,
+        calibration: dict | None = None,
     ) -> None:
         self.geometry = FloorGeometry(plan)
+        # Fitted from spots recorded on the Immersive Home page, see calibration.fit
+        calibration = calibration or {}
+        scanner_offsets = calibration.get("scanner_offsets") or {}
+        extra = {"device_offsets": calibration.get("device_offsets") or {}}
+        if calibration.get("wall_loss") is not None:
+            extra["wall_loss"] = float(calibration["wall_loss"])
         self.sensors: list[BleSensorModel] = [
-            BleSensorModel(s["device_id"], tuple(s["position"]), s["targets"], attenuation=attenuation)
+            BleSensorModel(s["device_id"], tuple(s["position"]), s["targets"], attenuation=attenuation,
+                           offset=float(scanner_offsets.get(s["device_id"], 0.0)), **extra)
             for s in scanners
         ]
         self.mmwave: list[MmwaveSensor] = []

@@ -26,6 +26,7 @@ from .const import (
     PANEL_ELEMENT,
     PANEL_URL_PATH,
 )
+from .calibration import Calibration
 from .floor_plan import FloorPlan
 from .heatmap import Heatmap
 from .hub import Device, Hub
@@ -70,8 +71,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     heatmap = Heatmap(hass)
     await heatmap.async_load()
 
+    # Spots recorded on the sidebar page to calibrate the Bluetooth localization.
+    calibration = Calibration(hass)
+    await calibration.async_load()
+
     # Where the tracked phones and watches (Bermuda BLE) are, for headsets and cards.
-    tracking = Tracking(hass, floor_plan, zones, heatmap)
+    tracking = Tracking(hass, floor_plan, zones, heatmap, calibration)
     tracking.async_start()
 
     hass.data[DOMAIN] = {
@@ -79,6 +84,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         "floor_plan": floor_plan,
         "zones": zones,
         "heatmap": heatmap,
+        "calibration": calibration,
         "tracking": tracking,
     }
 

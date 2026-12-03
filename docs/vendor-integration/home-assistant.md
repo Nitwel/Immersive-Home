@@ -159,11 +159,12 @@ Phones and watches are only located to 1–2 m with Bluetooth. A device is count
 
 ## The Immersive Home Page
 
-The integration adds an **Immersive Home** page to Home Assistant's sidebar, for administrators only. It shows your floor plan from above, with a tab for each task. The turn button at the top turns the plan, so it matches how you picture your home. Zoom in with the mouse wheel, a pinch or the buttons in the plan's corner, and drag the floor to move around; the button below them shows the whole plan again.
+The integration adds an **Immersive Home** page to Home Assistant's sidebar, for administrators only. It shows your floor plan from above, with a tab for each task. The turn button at the top turns the plan, so it matches how you picture your home. Zoom in with the mouse wheel, a pinch or the buttons in the plan's corner, and drag the floor to move around; the button below them shows the whole plan again. On the tabs to draw and place things on, a grid shows every meter (every 5 m when zoomed far out), in the house's own directions; the label in the corner says which.
 
 - **Zones:** draw and change [zones](#drawing-zones).
 - **Rooms:** every room with who is in it and its area. Select a room on the plan or in the list to [edit it](#editing-rooms). Below the rooms is the **Assign areas to placed devices** option, see [Rooms and Areas](#rooms-and-areas).
 - **Scanners:** your Bluetooth scanners, and [where they are](#placing-scanners).
+- **Calibration:** [teach the tracking](#calibrating-the-tracking) how your scanners, walls and phones behave.
 - **Heatmap:** where people spent their time, see below.
 - **Setup check:** what the tracking of phones and watches works with, live: the checklist, what each scanner and mmWave sensor reads, and the scanners, distances and guesses drawn on the plan. See [Checking the Setup](/getting-started/locating-devices#checking-the-setup).
 
@@ -189,6 +190,23 @@ The **Scanners** tab lists the Bluetooth scanners Bermuda measures distances to,
 - **Remove its card:** takes the scanner off the floor plan, in the headsets too.
 
 Changes reach the headsets right away.
+
+### Calibrating the Tracking
+
+The tracking assumes every scanner hears equally well, every phone sends as loud as Bermuda expects, and every wall blocks 5 dB of the signal. Real ones differ: an ESPHome proxy in a metal case hears less, a watch sends quieter than a phone, a concrete wall blocks more than a drywall. The **Calibration** tab measures this in your home:
+
+1. Pick the phone or watch you carry in **Device**.
+2. Stand still somewhere in a room, holding the device as you usually carry it, and click on the plan where you stand. The grid helps finding the spot.
+3. Click **Record here** and stay where you are while its distances to the scanners are recorded (20 seconds by default).
+4. Repeat at 5 or more spots, spread over your rooms, near and far from the scanners. Record with each phone or watch you track, if you can.
+
+From 3 spots on, the tab shows the result:
+
+- how far off the spots are located without and with the calibration. With more than 3 spots each spot is located with a calibration made from the other spots, as a new place would be;
+- on the plan, where each spot was located: the grey ring without the calibration, the green dot with it;
+- how much each wall blocks, how much louder or quieter each scanner hears than the others, and each recorded device sends.
+
+**Use the calibration for tracking** is on by default; turn it off to compare, the spots stay. The spots keep where the scanners were when they were recorded, so moving a scanner later doesn't spoil them, but record new spots near it. Delete a spot that went wrong, for example because you moved while it was recorded, with its button, or start over with **Clear calibration**.
 
 ### Heatmap
 

@@ -26,8 +26,10 @@ from .const import (
     SIGNAL_ZONE_PRESENCE_UPDATED,
     SIGNAL_ZONES_UPDATED,
 )
+from .calibration import Calibration, CalibrationError
 from .floor_plan import FloorPlan
 from .heatmap import Heatmap
+from .localization.calibration import MIN_SPOTS as CALIBRATION_MIN_SPOTS
 from .hub import REGISTRATION_FIELDS, Hub
 from .localization.plan_edits import (
     PlanEditError,
@@ -106,6 +108,11 @@ def async_setup_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, handle_list_scanners)
     websocket_api.async_register_command(hass, handle_place_device)
     websocket_api.async_register_command(hass, handle_remove_device)
+    websocket_api.async_register_command(hass, handle_get_calibration)
+    websocket_api.async_register_command(hass, handle_record_calibration)
+    websocket_api.async_register_command(hass, handle_delete_calibration_spot)
+    websocket_api.async_register_command(hass, handle_clear_calibration)
+    websocket_api.async_register_command(hass, handle_use_calibration)
 
 
 @websocket_api.websocket_command(
@@ -774,6 +781,183 @@ async def handle_remove_device(
 ) -> None:
     """Remove a device's card from the floor plan, in the headsets too."""
     await _async_edit_floor_plan(hass, connection, msg, lambda plan: (remove_device_card(plan, msg["device_id"]), None))
+
+
+def _spot_summary(spot: dict) -> dict[str, Any]:
+    readings = spot.get("readings") or {}
+    return {
+        "id": spot["id"],
+        "device": spot["device"],
+        "device_name": spot.get("device_name") or spot["device"],
+        "position": spot["position"],
+        "at": spot.get("at"),
+        "scanners": len(readings),
+        "heard": sum(1 for reading in readings.values() if reading.get("distance") is not None),
+    }
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "immersive_home/calibration/get",
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def handle_get_calibration(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """The calibration of the Bluetooth localization, for its tab of the page:
+    {use, recording, min_spots, devices: [{id, name}] that can be recorded,
+    scanners: [{id, name, position}] placed, spots: [{id, device, device_name,
+    position, at, scanners, heard}], evaluation: None or {wall_loss, scanner_offsets:
+    [{id, name, offset}], device_offsets: [{id, name, offset}], rms_before, rms_after,
+    error_before, error_after, left_out, spots: {id: {before, after, error_before,
+    error_after}}}}. See localization/calibration.py."""
+
+    calibration: Calibration = hass.data[DOMAIN]["calibration"]
+    tracking: Tracking = hass.data[DOMAIN]["tracking"]
+    floor_plan: FloorPlan = hass.data[DOMAIN]["floor_plan"]
+    data = floor_plan.data
+    plan = data.get("floor_plan") if data else None
+
+    measured = {target for scanner in tracking.scanners for target in scanner["targets"]}
+    names = tracking.tracked_devices
+    evaluation = None
+    try:
+        evaluated = await calibration.async_evaluate(plan, floor_plan.revision, tracking.attenuation)
+    except Exception:  # noqa: BLE001 - a broken spot mustn't break the page
+        evaluated = None
+    if evaluated is not None:
+        scanner_names = {
+            scanner_id: reading.get("name") or scanner_id
+            for spot in calibration.spots
+            for scanner_id, reading in (spot.get("readings") or {}).items()
+        }
+        scanner_names.update({scanner["device_id"]: scanner.get("name") or scanner["device_id"] for scanner in tracking.scanners})
+        device_names = {spot["device"]: spot.get("device_name") or spot["device"] for spot in calibration.spots}
+        fit = evaluated["fit"]
+        evaluation = {
+            "wall_loss": fit["wall_loss"] if fit else None,
+            "scanner_offsets": [
+                {"id": scanner_id, "name": scanner_names.get(scanner_id, scanner_id), "offset": offset}
+                for scanner_id, offset in sorted((fit or {}).get("scanner_offsets", {}).items(), key=lambda item: scanner_names.get(item[0], item[0]).lower())
+            ],
+            "device_offsets": [
+                {"id": device_id, "name": device_names.get(device_id, device_id), "offset": offset}
+                for device_id, offset in (fit or {}).get("device_offsets", {}).items()
+            ],
+            **{key: evaluated[key] for key in ("rms_before", "rms_after", "error_before", "error_after", "left_out", "spots")},
+        }
+
+    connection.send_result(msg["id"], {
+        "use": calibration.use,
+        "recording": calibration.recording,
+        "min_spots": CALIBRATION_MIN_SPOTS,
+        "devices": sorted(
+            ({"id": device_id, "name": name} for device_id, name in names.items() if device_id in measured),
+            key=lambda device: device["name"].lower(),
+        ),
+        "scanners": [
+            {"id": scanner["device_id"], "name": scanner.get("name") or scanner["device_id"], "position": list(scanner["position"])}
+            for scanner in tracking.scanners
+        ],
+        "spots": [_spot_summary(spot) for spot in calibration.spots],
+        "evaluation": evaluation,
+    })
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "immersive_home/calibration/record",
+        vol.Required("device_id"): str,
+        vol.Required("position"): POINT_SCHEMA,
+        vol.Optional("seconds", default=20): vol.All(int, vol.Range(min=3, max=120)),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def handle_record_calibration(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Record a spot: someone stands still at `position` [x, z] with the tracked
+    device, its distances are read for `seconds`. Answers once done: {spot}."""
+
+    calibration: Calibration = hass.data[DOMAIN]["calibration"]
+    tracking: Tracking = hass.data[DOMAIN]["tracking"]
+    data = hass.data[DOMAIN]["floor_plan"].data
+    plan = data.get("floor_plan") if data else None
+    if not isinstance(plan, dict):
+        connection.send_error(msg["id"], "not_found", "There is no floor plan yet")
+        return
+    device_id = msg["device_id"]
+    name = tracking.tracked_devices.get(device_id, device_id)
+    try:
+        spot = await calibration.async_record(plan, tracking.scanners, tracking.attenuation, device_id, name,
+                                              msg["position"], msg["seconds"])
+    except CalibrationError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    connection.send_result(msg["id"], {"spot": _spot_summary(spot)})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "immersive_home/calibration/delete_spot",
+        vol.Required("spot_id"): str,
+    }
+)
+@websocket_api.require_admin
+@callback
+def handle_delete_calibration_spot(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Forget a recorded spot."""
+    calibration: Calibration = hass.data[DOMAIN]["calibration"]
+    if not calibration.async_delete(msg["spot_id"]):
+        connection.send_error(msg["id"], "not_found", "There is no such spot")
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "immersive_home/calibration/clear",
+    }
+)
+@websocket_api.require_admin
+@callback
+def handle_clear_calibration(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Forget every recorded spot, and so the calibration."""
+    hass.data[DOMAIN]["calibration"].async_clear()
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "immersive_home/calibration/use",
+        vol.Required("use"): bool,
+    }
+)
+@websocket_api.require_admin
+@callback
+def handle_use_calibration(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Turn the calibration on or off for the tracking, the spots stay."""
+    hass.data[DOMAIN]["calibration"].async_set_use(msg["use"])
+    connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command(

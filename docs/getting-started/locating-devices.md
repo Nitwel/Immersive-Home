@@ -140,6 +140,7 @@ If the grey dots of an LD2450 appear mirrored, left and right swapped, the senso
 - **Place them accurately**, including their height, and use the marker for hidden scanners. A scanner placed 2 m off pulls every estimate with it.
 - **Check your doors.** A missing door between two rooms means a dot can only move between them by losing track and finding the device again.
 - **Bermuda's attenuation setting** is used to turn its distances back into signal strengths. If it can't be read, the default of 3 is assumed.
+- **Calibrate.** Scanners and phones differ by a few dB, and walls block more or less than the default 5 dB. Record a few spots on the [Calibration tab](/vendor-integration/home-assistant#calibrating-the-tracking) in Home Assistant, and the tracking learns how yours behave.
 
 ## Checking the Setup
 

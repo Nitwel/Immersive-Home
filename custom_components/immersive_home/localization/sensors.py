@@ -72,8 +72,12 @@ class BleSensorModel(SensorModel):
         offset: float = 0.0,
         max_distance: float = 20.0,
         carry_height: float = 1.0,
+        device_offsets: dict[str, float] | None = None,
     ) -> None:
         super().__init__(scanner_id, position)
+        # Tracked device -> how many dB louder it is than the model expects (its
+        # reference power is off), from the calibration (calibration.py)
+        self.device_offsets = dict(device_offsets or {})
         # Tracked device -> its Bermuda "Distance to <this scanner>" entity
         self.targets = dict(targets)
         self.attenuation = attenuation
@@ -108,6 +112,10 @@ class BleSensorModel(SensorModel):
             distance = None
         if distance is not None and not math.isfinite(distance):
             distance = None
+        offset = self.device_offsets.get(target)
+        if distance is not None and offset:
+            # As a device without the offset would be heard
+            distance *= 10 ** (offset / (10.0 * self.attenuation))
         return (target, distance)
 
     def log_likelihood(self, point: Point, value: float | None) -> float:
