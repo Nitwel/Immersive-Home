@@ -40,6 +40,7 @@ const Initiator = preload ("res://lib/utils/pointer/initiator.gd")
 const ButtonScene = preload ("res://content/ui/components/button/button.tscn")
 const InputScene = preload ("res://content/ui/components/input/input.tscn")
 const SliderScene = preload ("res://content/ui/components/slider/slider.tscn")
+const KnobScene = preload ("res://content/ui/components/knob/knob.tscn")
 const SelectScene = preload ("res://content/ui/components/select/select.tscn")
 const TabsScene = preload ("res://content/ui/components/tabs/tabs.tscn")
 const PaginationScene = preload ("res://content/ui/components/pagination/pagination.tscn")
@@ -402,6 +403,32 @@ func _build_gallery():
 		b.label_unit = "%"
 		b.position.y = -0.04
 		root.add_child(b)
+	)
+
+	_add_cell("Knob", func(root: Node3D):
+		var a = KnobScene.instantiate()
+		a.min = 0
+		a.max = 100
+		a.value = 65
+		a.label_unit = "%"
+		a.position.x = -0.1
+		root.add_child(a)
+
+		var b = KnobScene.instantiate()
+		b.min = 16
+		b.max = 28
+		b.step = 0.5
+		b.value = 21.5
+		b.label_unit = "°C"
+		b.accent = Color(1.0, 0.55, 0.3)
+		b.size = Vector3(0.08, 0.08, 0.025)
+		root.add_child(b)
+
+		var c = KnobScene.instantiate()
+		c.value = 30
+		c.disabled = true
+		c.position.x = 0.1
+		root.add_child(c)
 	)
 
 	_add_cell("Select", func(root: Node3D):
