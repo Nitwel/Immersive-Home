@@ -307,10 +307,12 @@ func save_all_entities():
 
 	for room in get_rooms():
 		for entity in room.get_node("Entities").get_children():
+			# Entities brought in front of the user for a moment save the place they return to
+			var place: Transform3D = entity.get_place() if entity.has_method("get_place") else entity.global_transform
 			var entity_data = {
 				"id": entity.entity_id,
-				"position": entity.global_position,
-				"rotation": entity.global_rotation,
+				"position": place.origin,
+				"rotation": place.basis.orthonormalized().get_euler(),
 				"scale": entity.scale.x,
 				"room": String(room.name)
 			}

@@ -1,0 +1,140 @@
+extends Node3D
+## Checks the device card: which stage it shows at which distance, that pointing at
+## it from afar brings up the shortcuts, what it shows of each entity and that its
+## options round-trip. Run headless:
+##   godot --headless res://test/content/entities/device_card_check.tscn
+## Prints a PASS or FAIL line per check and quits with the number of failures.
+
+const DeviceCardScene = preload ("res://content/entities/device_card/device_card.tscn")
+const CardEntities = preload ("res://content/entities/device_card/card_entities.gd")
+
+var _failures := 0
+
+func _check(ok: bool, text: String):
+	print("%s  %s" % ["PASS" if ok else "FAIL", text])
+	if !ok:
+		_failures += 1
+
+const CHILDREN = [
+	{"id": "switch.plug"},
+	{"id": "sensor.plug_power"},
+	{"id": "switch.plug_child_lock", "category": "config"},
+	{"id": "sensor.plug_voltage", "category": "diagnostic"},
+]
+
+func _ready():
+	_check_entities()
+	await _check_stages()
+	_check_options()
+
+	print("%d failures" % _failures)
+	get_tree().quit(_failures)
+
+func _check_entities():
+	var on = {"state": "on", "attributes": {}}
+	_check(CardEntities.shortcut("light.lamp", on) == ["off", {}], "a light that is on is turned off")
+	_check(CardEntities.shortcut("cover.blinds", {"state": "closed", "attributes": {}}) == ["open", {}], "closed blinds open")
+	_check(CardEntities.shortcut("lock.front_door", {"state": "locked", "attributes": {}}).is_empty(), "no shortcut that unlocks a door")
+	_check(CardEntities.shortcut("switch.plug", {"state": "unavailable", "attributes": {}}).is_empty(), "nothing to press while unavailable")
+
+	var power = {"state": "1240.0", "attributes": {"unit_of_measurement": "W", "device_class": "power"}}
+	_check(CardEntities.value_text("sensor.plug_power", power) == "1240 W", "power reads %s" % CardEntities.value_text("sensor.plug_power", power))
+	var energy = {"state": "0.8412", "attributes": {"unit_of_measurement": "kWh"}}
+	_check(CardEntities.value_text("sensor.energy", energy) == "0.84 kWh", "energy reads %s" % CardEntities.value_text("sensor.energy", energy))
+	var window = {"state": "on", "attributes": {"device_class": "window"}}
+	_check(CardEntities.value_text("binary_sensor.window", window) == "Open", "an open window reads Open")
+	_check(CardEntities.value_text("button.restart", {"state": "unknown", "attributes": {}}) == "", "a button has no value")
+
+	var light = {"state": "on", "attributes": {"brightness": 128, "supported_color_modes": ["brightness"]}}
+	_check(CardEntities.slider("light.lamp", light).value == 50.0, "a dimmable light gets a brightness slider")
+	_check(CardEntities.slider("light.plain", {"state": "on", "attributes": {"supported_color_modes": ["onoff"]}}).is_empty(), "an on/off light gets none")
+	_check(CardEntities.slider_call("light.lamp", 0.0) == ["off", {}], "sliding a light to 0 turns it off")
+
+	var parts = CardEntities.split(CHILDREN)
+	_check(parts.main.id == "switch.plug" && parts.primary.size() == 1 && parts.config.size() == 1 && parts.diagnostic.size() == 1,
+		"children split into main, primary, config and diagnostic")
+	var states = {"switch.plug": on, "sensor.plug_power": power}
+	_check(CardEntities.key_value(parts, states) == "1240 W", "the orb shows the device's reading")
+
+func _check_stages():
+	var camera = Camera3D.new()
+	add_child(camera)
+	camera.current = true
+
+	var card = DeviceCardScene.instantiate()
+	card.entity_id = "device_card.plug"
+	add_child(card)
+	card.set_options({"title": "Plug", "children": CHILDREN})
+
+	for distance in [[5.0, card.Stage.ORB], [2.0, card.Stage.SHORTCUTS], [0.6, card.Stage.TOUCH]]:
+		card.position = Vector3(0, 0, -distance[0])
+		await get_tree().process_frame
+		_check(card.stage == distance[1], "at %.1f m the card shows stage %d (got %d)" % [distance[0], distance[1], card.stage])
+
+	card.position = Vector3(0, 0, -(card.TOUCH_DISTANCE + card.HYSTERESIS / 2))
+	await get_tree().process_frame
+	_check(card.stage == card.Stage.TOUCH, "just past arm's reach the panel stays (hysteresis)")
+
+	card.position = Vector3(0, 0, -5)
+	await get_tree().process_frame
+	card._on_ray_enter(null)
+	await get_tree().process_frame
+	_check(card.stage == card.Stage.SHORTCUTS, "pointing at it from far shows the shortcuts")
+	card._on_ray_leave(null)
+	await get_tree().process_frame
+	_check(card.stage == card.Stage.SHORTCUTS, "they stay a moment after the ray left")
+	card._hover_left_at = -INF
+	await get_tree().process_frame
+	_check(card.stage == card.Stage.ORB, "then it is an orb again")
+
+	# Scaling the card must not change how far away it counts
+	for card_scale in [0.5, 3.0]:
+		card.scale = Vector3.ONE * card_scale
+		for distance in [[5.0, card.Stage.ORB], [2.0, card.Stage.SHORTCUTS], [0.6, card.Stage.TOUCH]]:
+			card.position = Vector3(0, 0, -distance[0])
+			await get_tree().process_frame
+			_check(card.stage == distance[1], "scaled %.1fx, at %.1f m the card shows stage %d (got %d)" % [card_scale, distance[0], distance[1], card.stage])
+
+	# Holding the orb from afar brings the card once in front of the user. It doesn't
+	# follow the head afterwards and goes back to its place when closed.
+	card.scale = Vector3.ONE
+	card.position = Vector3(0, 0, -4)
+	await get_tree().process_frame
+	card.summon()
+	await get_tree().create_timer(card.MOVE_TIME + 0.2).timeout
+	_check(card.global_position.distance_to(Vector3(0, 0, -card.BRING_DISTANCE)) < 0.01, "summoned, it comes in front of the user: %s" % card.global_position)
+	_check(card.stage == card.Stage.TOUCH, "and shows the touch panel")
+	_check(card.get_place().origin.is_equal_approx(Vector3(0, 0, -4)), "while it is close, its place stays where it was")
+	camera.position = Vector3(0.6, 0.2, 0)
+	await get_tree().create_timer(1.0).timeout
+	_check(card.global_position.distance_to(Vector3(0, 0, -card.BRING_DISTANCE)) < 0.01, "it doesn't follow the head: %s" % card.global_position)
+	card.dismiss()
+	_check(card.get_place().origin.is_equal_approx(Vector3(0, 0, -4)), "on its way back it saves its place")
+	await get_tree().create_timer(card.MOVE_TIME + 0.2).timeout
+	_check(card.global_position.is_equal_approx(Vector3(0, 0, -4)), "dismissed, it goes back: %s" % card.global_position)
+
+	# Within reach it stays where it is, also for its settings
+	camera.position = Vector3.ZERO
+	card.position = Vector3(0.2, 0, -0.6)
+	await get_tree().process_frame
+	card.summon()
+	card.dismiss()
+	card.show_settings.value = true
+	await get_tree().create_timer(1.0).timeout
+	_check(card.global_position.is_equal_approx(Vector3(0.2, 0, -0.6)), "within reach it isn't moved: %s" % card.global_position)
+	_check(!card.camera_follower.enabled, "its settings don't follow the head")
+	card.show_settings.value = false
+
+	camera.queue_free()
+	card.queue_free()
+
+func _check_options():
+	var card = DeviceCardScene.instantiate()
+	card.entity_id = "device_card.plug"
+	add_child(card)
+	card.set_options({"title": "Plug", "children": CHILDREN, "preview_stage": 2, "columns": 3})
+	var options = card.get_options()
+	_check(options.children == CHILDREN, "children and their categories are kept")
+	_check(!options.has("preview_stage") && !options.has("columns"), "previews and the old grid columns aren't saved")
+	_check(card.forced_stage == 2, "a preview pins the stage")
+	card.queue_free()

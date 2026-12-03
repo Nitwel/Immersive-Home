@@ -120,7 +120,37 @@ func get_devices():
 	if !event.has("result"):
 		return _devices_error(str(event.get("error", event)))
 
-	return event.result
+	var devices = event.result
+	var categories = await _get_entity_categories()
+	if devices is Array:
+		for device in devices:
+			for entity in device.get("entities", []):
+				if categories.has(entity["id"]):
+					entity["category"] = categories[entity["id"]]
+
+	return devices
+
+## The entity category ("config" or "diagnostic") of each entity that has one, from the
+## entity registry. Templates can't read it. Empty if Home Assistant doesn't answer.
+func _get_entity_categories() -> Dictionary:
+	var response = await connection.send_request_packet({"type": "config/entity_registry/list_for_display"})
+	if response.status != Promise.Status.RESOLVED||response.payload.get("success") != true:
+		push_warning("Could not load the entity categories from Home Assistant")
+		return {}
+
+	var result = response.payload.get("result")
+	if not result is Dictionary:
+		return {}
+
+	# Compressed format: ei = entity id, ec = index into entity_categories
+	var names: Dictionary = result.get("entity_categories", {})
+	var categories = {}
+	for entry in result.get("entities", []):
+		if entry is Dictionary&&entry.has("ei")&&entry.get("ec") != null:
+			var key = str(int(entry["ec"]))
+			if names.has(key):
+				categories[entry["ei"]] = names[key]
+	return categories
 
 func _devices_error(reason: String) -> Array:
 	push_error("Could not load the devices from Home Assistant: %s" % reason)

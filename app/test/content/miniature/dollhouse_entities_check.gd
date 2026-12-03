@@ -19,6 +19,7 @@ const ENTITIES = [
 		{"id": "sensor.climate_temperature"},
 		{"id": "sensor.climate_humidity"},
 		{"id": "binary_sensor.climate_window", "interface": "binary_sensor"},
+		{"id": "sensor.climate_battery", "category": "diagnostic"},
 	]}},
 	# The lamp's card hangs by the door, the lamp itself stands 1 m behind it
 	{"id": "device_card.lamp", "position": Vector3(5, 1.5, 1), "rotation": Vector3(0, PI / 2, 0), "options": {

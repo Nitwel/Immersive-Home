@@ -25,8 +25,6 @@ const CHIPS_WIDTH = 0.38
 const TITLE_FONT = 13
 const SUBTITLE_FONT = 8
 const PLACE_DEVICE_SIZE = Vector3(0.05, 0.022, 0.01)
-## Most columns a new device card starts with.
-const DEVICE_CARD_MAX_COLUMNS = 3
 
 @onready var search_input: Input3D = $Input
 @onready var chips_root: Node3D = $Chips
@@ -478,13 +476,25 @@ func place_entity(entity_id: String, at=null):
 ## Spawns a device card holding every placeable entity of [param device] (a
 ## DeviceUtils.device_view()), main entity first. Returns the card or null.
 func place_device(device: Dictionary, at=null):
+	# Main entity first, then the device's own entities, its settings and its diagnostics.
+	# The category is kept so the card can fold settings and diagnostics away.
 	var children = []
 	for entity in device["entities"]:
-		if EntityFactory.is_supported(entity["id"]):
-			if entity["id"] == device["main_entity"]:
-				children.push_front({"id": entity["id"]})
-			else:
-				children.append({"id": entity["id"]})
+		if !EntityFactory.is_supported(entity["id"]):
+			continue
+		var child = {"id": entity["id"]}
+		if entity.get("category") != null:
+			child["category"] = str(entity["category"])
+		if entity["id"] == device["main_entity"]:
+			children.push_front(child)
+		else:
+			children.append(child)
+
+	var rank = func(child): return {"config": 1, "diagnostic": 2}.get(child.get("category"), 0)
+	var main = [] if device["main_entity"] == null || children.is_empty() else [children.pop_front()]
+	var rest = []
+	for level in range(3):
+		rest.append_array(children.filter(func(child): return rank.call(child) == level))
 
 	var card = place_entity("device_card." + device["id"], at)
 	if card == null:
@@ -493,8 +503,7 @@ func place_device(device: Dictionary, at=null):
 	card.set_options({
 		"title": device["name"],
 		"icon": device["icon"],
-		"columns": clampi(ceili(sqrt(children.size())), 1, DEVICE_CARD_MAX_COLUMNS),
-		"children": children,
+		"children": main + rest,
 	})
 
 	# create_entity saved before the card knew its children

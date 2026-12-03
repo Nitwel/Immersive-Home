@@ -104,6 +104,18 @@ func _initial_states() -> Dictionary:
 		"switch.off": {"state": "off", "attributes": {"friendly_name": "Switch off"}},
 		"switch.unavailable": {"state": "unavailable", "attributes": {"friendly_name": "Switch unavailable"}},
 
+		# A smart plug with everything such a device brings, for the device card
+		"switch.coffee_machine": {"state": "on", "attributes": {"friendly_name": "Coffee Machine"}},
+		"sensor.coffee_machine_power": {"state": "1240.0", "attributes": {"friendly_name": "Coffee Machine Power",
+			"unit_of_measurement": "W", "device_class": "power", "state_class": "measurement"}},
+		"sensor.coffee_machine_energy": {"state": "0.8412", "attributes": {"friendly_name": "Coffee Machine Energy",
+			"unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total_increasing"}},
+		"switch.coffee_machine_child_lock": {"state": "off", "attributes": {"friendly_name": "Coffee Machine Child Lock"}},
+		"sensor.coffee_machine_voltage": {"state": "231.2", "attributes": {"friendly_name": "Coffee Machine Voltage",
+			"unit_of_measurement": "V", "device_class": "voltage"}},
+		"update.coffee_machine_firmware": {"state": "off", "attributes": {"friendly_name": "Coffee Machine Firmware",
+			"installed_version": "1.4.2", "latest_version": "1.4.2"}},
+
 		"sensor.temperature": {"state": "21.4", "attributes": {
 			"friendly_name": "Temperature", "unit_of_measurement": "°C", "device_class": "temperature",
 			"state_class": "measurement"}},
@@ -380,14 +392,22 @@ func _build_gallery():
 	_entity_cell("Reused widgets", [["input_boolean", "input_boolean.guest_mode"], ["automation", "automation.night_lights"],
 		["input_number", "input_number.volume"], ["input_button", "input_button.doorbell"], ["scene", "scene.movie"],
 		["script", "script.good_night"], ["counter", "counter.coffees"]])
+	# preview_stage pins a card to one stage (0 orb, 1 shortcuts, 2 touch), see device_card.gd
+	var plug = {"title": "Coffee Machine", "icon": "power", "children": [
+		{"id": "switch.coffee_machine"}, {"id": "sensor.coffee_machine_power"}, {"id": "sensor.coffee_machine_energy"},
+		{"id": "switch.coffee_machine_child_lock", "category": "config"},
+		{"id": "sensor.coffee_machine_voltage", "category": "diagnostic"}, {"id": "update.coffee_machine_firmware", "category": "diagnostic"}]}
 	_entity_cell("Device card", [
-		["Grid of 4", "device_card.desk", false, null, {"title": "Desk", "icon": "lightbulb", "columns": 2, "children": [
-			{"id": "light.dimmable"}, {"id": "switch.on"}, {"id": "sensor.temperature"}, {"id": "button.text"}]}],
-		["Collapsed", "device_card.desk_collapsed", false, null, {"title": "Desk", "icon": "lightbulb", "columns": 2, "collapsed": true, "children": [
-			{"id": "light.dimmable"}, {"id": "switch.on"}, {"id": "sensor.temperature"}]}],
-		["Mixed sizes + chart", "device_card.living_room", false, null, {"title": "Living room speaker with a long name", "icon": "play_circle", "columns": 2, "children": [
+		["Plug: far (orb)", "device_card.plug_orb", false, null, plug.merged({"preview_stage": 0})],
+		["Plug: pointed at (shortcuts)", "device_card.plug_shortcuts", false, null, plug.merged({"preview_stage": 1})],
+		["Plug: within reach (touch)", "device_card.plug_touch", false, null, plug.merged({"preview_stage": 2})],
+		["Desk: light main", "device_card.desk", false, null, {"title": "Desk", "icon": "lightbulb", "preview_stage": 2, "children": [
+			{"id": "light.dimmable"}, {"id": "switch.on"}, {"id": "sensor.temperature"}, {"id": "button.text"}, {"id": "binary_sensor.on"}]}],
+		["Desk: shortcuts", "device_card.desk_shortcuts", false, null, {"title": "Desk", "icon": "lightbulb", "preview_stage": 1, "children": [
+			{"id": "light.dimmable"}, {"id": "switch.on"}, {"id": "sensor.temperature"}, {"id": "button.text"}, {"id": "binary_sensor.on"}]}],
+		["Speaker, long name", "device_card.living_room", false, null, {"title": "Living room speaker with a long name", "icon": "play_circle", "preview_stage": 2, "children": [
 			{"id": "media_player.playing"}, {"id": "sensor.temperature", "interface": "line_chart", "options": {"duration": 3600}}, {"id": "lock.front_door"}]}],
-		["Unsupported child", "device_card.partial", false, null, {"title": "Partial", "children": [
+		["Unsupported child", "device_card.partial", false, null, {"title": "Partial", "preview_stage": 2, "children": [
 			{"id": "foo.unsupported"}, {"id": "switch.off"}]}],
 	])
 
