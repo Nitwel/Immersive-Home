@@ -1,12 +1,13 @@
 extends Node3D
 ## Checks the physical controls of the entity widgets: the switch's rocker, and the
-## knobs of the light (brightness) and climate (setpoint). Runs against the simulated
+## knobs of the light (brightness), climate (setpoint), number, media player (volume), fan (speed), select, timer, cover (pull handle) lock (thumb-turn), push button and the alarm's keypad. Runs against the simulated
 ## Home Assistant. Run headless:
 ##   godot --headless res://test/content/entities/physical_controls_check.tscn
 ## Prints a PASS or FAIL line per check and quits with the number of failures.
 
 const MockHomeApi = preload ("res://lib/home_apis/demo/simulated_api.gd")
 const Finger = preload ("res://lib/utils/touch/finger.gd")
+const Initiator = preload ("res://lib/utils/pointer/initiator.gd")
 
 const STATES = {
 	"switch.plug": {"state": "off", "attributes": {"friendly_name": "Plug"}},
@@ -15,6 +16,19 @@ const STATES = {
 		"current_temperature": 20.0, "temperature": 21.0, "min_temp": 7, "max_temp": 30, "target_temp_step": 0.5}},
 	"climate.range": {"state": "heat_cool", "attributes": {"friendly_name": "Office", "hvac_modes": ["off", "heat_cool"],
 		"target_temp_low": 20, "target_temp_high": 24, "min_temp": 10, "max_temp": 30}},
+	"number.percent": {"state": "40", "attributes": {"min": 0, "max": 100, "step": 1, "unit_of_measurement": "%"}},
+	"number.setpoint": {"state": "21.5", "attributes": {"min": 15, "max": 30, "step": 0.5, "unit_of_measurement": "°C"}},
+	"media_player.speaker": {"state": "playing", "attributes": {"friendly_name": "Speaker", "volume_level": 0.3}},
+	"fan.geared": {"state": "on", "attributes": {"friendly_name": "Fan", "percentage": 66, "percentage_step": 33.333333}},
+	"fan.smooth": {"state": "on", "attributes": {"friendly_name": "Smooth", "percentage": 40, "percentage_step": 1}},
+	"select.mode": {"state": "medium", "attributes": {"friendly_name": "Mode", "options": ["low", "medium", "high"]}},
+	"timer.egg": {"state": "idle", "attributes": {"friendly_name": "Eggs", "duration": "0:05:00", "remaining": "0:05:00"}},
+	"cover.blind": {"state": "open", "attributes": {"friendly_name": "Blind", "current_position": 60}},
+	"cover.garage": {"state": "closed", "attributes": {"friendly_name": "Garage", "device_class": "garage", "supported_features": 11}},
+	"lock.door": {"state": "locked", "attributes": {"friendly_name": "Door"}},
+	"scene.movie": {"state": "unknown", "attributes": {"friendly_name": "Movie time"}},
+	"alarm_control_panel.shed": {"state": "armed_away", "attributes": {"friendly_name": "Shed", "code_format": "number", "_code": "1234", "supported_features": 3}},
+	"select.long": {"state": "a", "attributes": {"friendly_name": "Long", "options": ["a", "b", "c", "d", "e", "f", "g"]}},
 }
 
 var _failures := 0
@@ -39,6 +53,15 @@ func _ready():
 	await _check_switch()
 	await _check_light()
 	await _check_climate()
+	await _check_number()
+	await _check_media()
+	await _check_fan()
+	await _check_select()
+	await _check_timer()
+	await _check_cover()
+	await _check_lock()
+	await _check_button()
+	await _check_alarm()
 
 	print("%d failures" % _failures)
 	get_tree().quit(_failures)
@@ -129,3 +152,214 @@ func _check_climate():
 	_check(calls.size() == 1 && calls[0][2].get("target_temp_low") == 21.0 && calls[0][2].get("target_temp_high") == 25.0,
 		"turning moves the whole range: %s" % [calls])
 	office.queue_free()
+
+func _check_number():
+	var percent = await _spawn("number.percent")
+	_check(percent.knob.value == 40 && percent.knob.label_unit == "%", "a number shows its value on a knob: %s" % percent.knob.value)
+	_check(percent.knob.acceleration > 0, "a wide range (100 steps) turns faster with a quick twist")
+	calls.clear()
+	percent.knob.emit_interval = 0
+	percent.knob.turn(deg_to_rad(27)) # a tenth of the sweep
+	_check(calls.size() == 1 && is_equal_approx(float(calls[0][1]), 50.0), "turning it sends the new value: %s" % [calls])
+	percent.queue_free()
+
+	var setpoint = await _spawn("number.setpoint")
+	_check(setpoint.knob.value == 21.5 && setpoint.knob.step == 0.5, "the knob takes the number's range and step")
+	_check(setpoint.knob.acceleration == 0, "a narrow range (30 steps) stays one to one")
+	setpoint.queue_free()
+
+func _check_media():
+	var speaker = await _spawn("media_player.speaker")
+	_check(absf(speaker.volume_knob.value - 30) < 0.5, "the speaker's volume is on a knob: %s" % speaker.volume_knob.value)
+	calls.clear()
+	speaker.volume_knob.emit_interval = 0
+	speaker.volume_knob.turn(deg_to_rad(54)) # a fifth of the sweep
+	_check(calls.size() == 1 && calls[0][1] == "volume" && is_equal_approx(calls[0][2].get("volume_level", 0), 0.5),
+		"turning it sets the volume: %s" % [calls])
+	speaker.queue_free()
+func _check_fan():
+	var fan = await _spawn("fan.geared")
+	var knob = fan.speed_knob
+	_check(knob.get_parent() == fan && knob.max == 3 && knob.value == 2, "a fan with three speeds clicks through them: %s of %s" % [knob.value, knob.max])
+	_check(knob.stops.size() == 4 && knob.stops[0] == "Off", "its stops read Off, 1, 2, 3: %s" % [knob.stops])
+	calls.clear()
+	knob.emit_interval = 0
+	knob.turn(-knob.SWEEP / 3.0 * 2.0)
+	_check(calls.size() == 1 && calls[0][1] == "off", "turning to Off switches it off: %s" % [calls])
+	fan.queue_free()
+
+	var smooth = await _spawn("fan.smooth")
+	_check(smooth.speed_knob.max == 100 && smooth.speed_knob.acceleration > 0, "a stepless fan turns 0-100 %, faster with a quick twist")
+	smooth.queue_free()
+
+func _check_select():
+	var mode = await _spawn("select.mode")
+	var knob = mode.knob
+	_check(knob.get_parent() == mode && knob.value == 1, "three options sit around a knob, on the current one: %s" % knob.value)
+	_check(Array(knob.stops) == ["low", "medium", "high"], "in Home Assistant's order: %s" % [knob.stops])
+	calls.clear()
+	knob.emit_interval = 0
+	knob.turn(knob.SWEEP / 2.0)
+	_check(calls.size() == 1 && calls[0][1] == "high", "turning one click selects the next option: %s" % [calls])
+	mode.queue_free()
+
+	var long = await _spawn("select.long")
+	_check(long.knob.get_parent() != long && long.dropdown.visible, "seven options get a dropdown instead")
+	long.queue_free()
+func _check_timer():
+	var egg = await _spawn("timer.egg")
+	var knob = egg.knob
+	_check(knob.value == 5 && !knob.disabled, "an idle timer's knob shows its minutes: %s" % knob.value)
+	knob.emit_interval = 0
+	knob.turn(knob.SWEEP / 120.0 * 5.0)
+	_check(egg.time_label.text == "0:10:00", "winding it shows the new time: %s" % egg.time_label.text)
+	calls.clear()
+	knob.on_pressed.emit(true)
+	_check(calls.size() == 1 && calls[0][1] == "start" && calls[0][2].get("duration") == "0:10:00",
+		"pressing the knob starts it for the wound time: %s" % [calls])
+	for i in 10:
+		await get_tree().process_frame
+	_check(egg.running && knob.disabled && knob.value == 10, "while it runs the knob shows the minutes left: %s" % knob.value)
+	calls.clear()
+	knob.on_pressed.emit(true)
+	_check(calls.size() == 1 && calls[0][1] == "pause", "pressing it again pauses: %s" % [calls])
+	egg.stop_button.on_button_up.emit()
+	for i in 10:
+		await get_tree().process_frame
+	_check(egg.timer_state == "idle" && knob.value == 5, "cancelled, it winds back to the configured time: %s" % knob.value)
+	calls.clear()
+	egg.play_button.on_button_up.emit()
+	_check(calls.size() == 1 && calls[0][2].is_empty(), "unchanged, play starts it as configured: %s" % [calls])
+	egg.queue_free()
+func _check_cover():
+	var blind = await _spawn("cover.blind")
+	var handle = blind.handle
+	_check(handle.get_parent() == blind && handle.value == 60, "a cover with positions has a blind to pull: %s" % handle.value)
+
+	# From afar: point at the window, hold and move the ray down
+	var ray = RayCast3D.new()
+	add_child(ray)
+	ray.global_position = handle.to_global(Vector3(0, handle.bar_y(60), 1))
+	ray.look_at(handle.to_global(Vector3(0, handle.bar_y(60), 0)))
+	var event = EventPointer.new()
+	event.ray = ray
+	event.initiator = Initiator.new()
+	event.initiator.type = Initiator.Type.HAND_RIGHT
+	calls.clear()
+	handle._on_press_down(event)
+	ray.look_at(handle.to_global(Vector3(0, handle.bar_y(20), 0)))
+	handle._process(0.016)
+	_check(absf(handle.value - 20) <= 1 && calls.is_empty(), "the bar follows the ray, nothing is sent yet: %s" % handle.value)
+	handle._on_press_up(event)
+	_check(calls.size() == 1 && calls[0][1] == "position" && absi(calls[0][2].get("position", -1) - 20) <= 1,
+		"letting go moves the cover there: %s" % [calls])
+	await get_tree().process_frame
+	_check(absf(handle.value - 20) <= 1 && handle.actual > 20, "the bar waits at the target while the blind catches up: %s / %s" % [handle.value, handle.actual])
+	await get_tree().create_timer(2.5).timeout
+	_check(blind.state == "open" && absf(handle.actual - 20) <= 1, "and the blind arrives: %s %s" % [blind.state, handle.actual])
+
+	# Within reach: a finger on the bar slides it up
+	calls.clear()
+	var finger = Finger.new()
+	finger.type = Finger.Type.INDEX_RIGHT
+	finger.area = Area3D.new()
+	add_child(finger.area)
+	finger.area.global_position = handle.to_global(Vector3(0, handle.bar_y(20) + 0.01, 0.015))
+	var touch = EventTouch.new()
+	touch.fingers.assign([finger])
+	handle._on_touch_enter(touch)
+	finger.area.global_position += handle.global_transform.basis.y * (handle.bar_y(70) - handle.bar_y(20))
+	handle._on_touch_move(touch)
+	handle._on_touch_leave(touch)
+	_check(calls.size() == 1 && absi(calls[0][2].get("position", -1) - 70) <= 1, "a finger slides the bar up: %s" % [calls])
+
+	calls.clear()
+	finger.area.global_position = handle.to_global(Vector3(0, handle.bar_y(70) - 0.05, 0.015))
+	handle._on_touch_enter(touch)
+	handle._on_touch_leave(touch)
+	_check(calls.is_empty(), "a finger far from the bar doesn't take hold of it")
+	blind.queue_free()
+
+	var garage = await _spawn("cover.garage")
+	_check(garage.handle.get_parent() != garage, "a cover that only opens and closes keeps the buttons alone")
+	garage.queue_free()
+func _check_lock():
+	var door = await _spawn("lock.door")
+	var knob = door.knob
+	_check(knob.value == 1 && knob.sweep_degrees == 90, "a locked door's thumb-turn lies across: %s" % knob.value)
+	calls.clear()
+	knob.emit_interval = 0
+	knob._start_turn()
+	knob._turn_by_hand(-deg_to_rad(30), 0.5) # a third of the way back
+	knob.on_released.emit(knob.value)
+	_check(calls.is_empty() && knob.value == 1, "turned only a little, it springs back and stays locked: %s" % [calls])
+	knob._start_turn()
+	knob._turn_by_hand(-deg_to_rad(70), 0.5)
+	_check(calls.is_empty(), "nothing moves while the hand still holds it")
+	knob.on_released.emit(knob.value)
+	_check(calls.size() == 1 && calls[0][1] == "unlock", "turned upright and let go, it unlocks: %s" % [calls])
+	for i in 5:
+		await get_tree().process_frame
+	_check(knob.disabled, "while unlocking it can't be turned")
+	await get_tree().create_timer(1.3).timeout
+	_check(door.state == "unlocked" && knob.value == 0 && !knob.disabled, "unlocked, the bar stands upright: %s" % knob.value)
+	calls.clear()
+	knob.on_pressed.emit(false)
+	_check(calls.is_empty(), "poking it up close doesn't lock it")
+	knob.on_pressed.emit(true)
+	_check(calls.size() == 1 && calls[0][1] == "lock", "a click from afar does: %s" % [calls])
+	door.queue_free()
+func _check_button():
+	var movie = await _spawn("scene.movie")
+	_check(movie.name_label.text == "Movie time" && movie._cap_icon.text == "palette", "a scene's button shows its icon and name")
+	var finger = Finger.new()
+	finger.type = Finger.Type.INDEX_RIGHT
+	finger.area = Area3D.new()
+	add_child(finger.area)
+	var touch = EventTouch.new()
+	touch.target = movie.get_node("TouchArea")
+	touch.fingers.assign([finger])
+	var front = movie.PLATE_SIZE.z + movie.CAP_HEIGHT
+	var at = func(depth): finger.area.global_position = movie.to_global(Vector3(0, movie.CAP_Y, front - depth * movie.TRAVEL))
+
+	calls.clear()
+	at.call(-0.5)
+	movie._on_touch_enter(touch)
+	at.call(0.4)
+	movie._on_touch_move(touch)
+	_check(calls.is_empty() && movie._cap.position.z < front - movie.CAP_HEIGHT / 2, "pushed in a little, the cap gives but nothing fires")
+	at.call(0.9)
+	movie._on_touch_move(touch)
+	_check(calls.size() == 1 && calls[0][1] == "pressed", "pushed most of the way in, it fires: %s" % [calls])
+	at.call(1.0)
+	movie._on_touch_move(touch)
+	at.call(0.7)
+	movie._on_touch_move(touch)
+	_check(calls.size() == 1, "held in, it fires only once")
+	at.call(0.1)
+	movie._on_touch_move(touch)
+	at.call(0.9)
+	movie._on_touch_move(touch)
+	_check(calls.size() == 2, "out and in again fires again")
+	movie._on_touch_leave(touch)
+	calls.clear()
+	movie._on_click(null)
+	_check(calls.size() == 1 && calls[0][1] == "pressed", "a click from afar fires it too")
+	movie.queue_free()
+func _check_alarm():
+	var shed = await _spawn("alarm_control_panel.shed")
+	_check(shed.keypad.visible && !shed.code_field.visible, "a number code gets a keypad, not a text field")
+	var keys = {}
+	for key in shed.keypad.get_children():
+		keys[key.label] = key
+	for digit in ["1", "2", "9", "backspace", "3", "4"]:
+		keys[digit].on_button_down.emit()
+	_check(shed.code_label.text == "● ● ● ●", "typing shows a dot per digit, never the digits: %s" % shed.code_label.text)
+	calls.clear()
+	shed.disarm_button.on_button_up.emit()
+	_check(calls.size() == 1 && calls[0][1] == "disarm" && calls[0][2].get("code") == "1234", "disarm sends the typed code: %s" % [calls])
+	_check(shed._code == "", "and forgets it")
+	keys["7"].on_button_down.emit()
+	keys["C"].on_button_down.emit()
+	_check(shed._code == "", "C clears it")
+	shed.queue_free()

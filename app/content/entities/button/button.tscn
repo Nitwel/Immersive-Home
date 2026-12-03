@@ -1,21 +1,25 @@
-[gd_scene load_steps=5 format=3 uid="uid://c2j7nev6qx25s"]
+[gd_scene load_steps=4 format=3 uid="uid://c2j7nev6qx25s"]
 
 [ext_resource type="Script" path="res://content/entities/button/button.gd" id="1_ja7lt"]
-[ext_resource type="PackedScene" uid="uid://bsjqdvkt0u87c" path="res://content/ui/components/button/button.tscn" id="1_r4tef"]
 [ext_resource type="Script" path="res://content/functions/movable.gd" id="3_vrobf"]
-
-[sub_resource type="BoxShape3D" id="BoxShape3D_um5pa"]
-size = Vector3(0.05, 0.05, 0.012)
+[ext_resource type="AudioStream" path="res://assets/sound/click.wav" id="4_click"]
 
 [node name="Button" type="StaticBody3D"]
+collision_mask = 0
 script = ExtResource("1_ja7lt")
 
-[node name="Button" parent="." instance=ExtResource("1_r4tef")]
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
 
 [node name="Movable" type="Node" parent="."]
 script = ExtResource("3_vrobf")
 resizable = true
 
-[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.005)
-shape = SubResource("BoxShape3D_um5pa")
+[node name="ClickSound" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("4_click")
+volume_db = -12.0
+
+[node name="TouchArea" type="Area3D" parent="."]
+collision_layer = 4
+collision_mask = 0
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="TouchArea"]

@@ -11,7 +11,7 @@ const Entity = preload ("../entity.gd")
 @onready var title = $PlayingInfo/Title
 @onready var artist = $PlayingInfo/Artist
 @onready var http_request = $PlayingInfo/HTTPRequest
-@onready var slider = $Slider
+@onready var volume_knob: Knob3D = $Volume
 @onready var settings = $Settings
 
 var playing = false
@@ -37,10 +37,10 @@ func _ready():
 
 	R.effect(func(_arg):
 		if show_volume.value:
-			if slider.get_parent() == null:
-				add_child(slider)
-		elif slider.get_parent() == self:
-			remove_child(slider)
+			if volume_knob.get_parent() == null:
+				add_child(volume_knob)
+		elif volume_knob.get_parent() == self:
+			remove_child(volume_knob)
 	)
 
 	R.effect(func(_arg):
@@ -71,7 +71,7 @@ func _ready():
 		HomeApi.set_state(entity_id, "next")
 	)
 
-	slider.on_value_changed.connect(set_volume)
+	volume_knob.on_value_changed.connect(set_volume)
 
 func set_volume(value):
 	volume = value
@@ -108,7 +108,9 @@ func set_state(stateInfo):
 
 	if attributes.get("volume_level") != null:
 		volume = float(attributes["volume_level"]) * 100
-		slider.value = volume
+		# Don't fight a hand that is still turning it
+		if not volume_knob.is_turning():
+			volume_knob.value = volume
 
 	if state == "playing":
 		playing = true

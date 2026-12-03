@@ -42,7 +42,7 @@ Press **Place all** on a device to place it as one device card with all its enti
 
 The app supports 40 Home Assistant domains. Widgets only show the controls a device supports, so a simple on/off light has no brightness knob.
 
-Some widgets have physical controls you use like real ones. A **knob** turns three ways: pinch it with thumb and index finger and twist, run a fingertip around its rim, or, from a distance, point at it, hold the trigger and roll your wrist. It clicks at every step. A **rocker switch** switches on when you push its top half and off when you push its bottom half; from a distance, click it to toggle.
+Some widgets have physical controls you use like real ones. A **knob** turns three ways: pinch it with thumb and index finger and twist, run a fingertip around its rim, or, from a distance, point at it, hold the trigger and roll your wrist. It clicks at every step. A **rocker switch** switches on when you push its top half and off when you push its bottom half; from a distance, click it to toggle. A **push button** fires when you push its cap most of the way in. Blinds and curtains have a little window with a **pull bar**: slide it up or down with a finger, or point at the window, hold the trigger and move your hand. The cover moves when you let go. A **lock** has a thumb-turn like the inside of a door: turn it a quarter to lock or unlock. From a distance, click it.
 
 ![Widgets for a thermostat, blinds, a robot vacuum, a fan, a door lock and a speaker](/img/widgets.webp)
 
@@ -50,24 +50,24 @@ Some widgets have physical controls you use like real ones. A **knob** turns thr
 |---|---|
 | Light: on/off, a brightness knob, color and color temperature. Touch the bulb with your finger to toggle it. | `light` |
 | Switch: a rocker switch with a light that glows while it's on | `switch`, `input_boolean`, `automation` |
-| Button | `button`, `input_button`, `scene`, `script` |
-| Number | `number`, `input_number` |
+| Button: a push button with its name or icon | `button`, `input_button`, `scene`, `script` |
+| Number: a knob over its range | `number`, `input_number` |
 | Sensor | `sensor`, `counter` |
 | Binary sensor | `binary_sensor` |
-| Media player: title, artist, cover, volume and playback controls | `media_player` |
+| Media player: title, artist, cover, a volume knob and playback controls | `media_player` |
 | Camera: snapshots or a video stream with an adjustable refresh rate | `camera` |
 | Line chart of a sensor's history. Click a numeric sensor widget and press the chart button to add one. | `sensor` |
-| Timer | `timer` |
+| Timer: turn the knob to set the minutes, then press it to start. While the timer runs, the knob turns back down. | `timer` |
 | Weather forecast | `weather` |
 | Climate: a knob for the target temperature, the current temperature and HVAC mode | `climate` |
 | Water heater: a knob for the target temperature, and the operation mode | `water_heater` |
 | Humidifier: a knob for the target humidity, power and mode | `humidifier` |
-| Cover: open, stop, close and position | `cover` |
-| Fan: power, speed, preset mode and oscillation | `fan` |
+| Cover: open, stop, close, and a pull bar for the position | `cover` |
+| Fan: power, a speed knob, preset mode and oscillation | `fan` |
 | Vacuum: start/pause, stop, return to dock, locate, spot clean, fan speed and battery | `vacuum` |
-| Alarm panel: arm and disarm, with a code field when needed | `alarm_control_panel` |
-| Lock | `lock` |
-| Select (dropdown) | `select`, `input_select` |
+| Alarm panel: arm and disarm, with a keypad (or a text field for text codes) when a code is needed | `alarm_control_panel` |
+| Lock: a thumb-turn | `lock` |
+| Select: a selector knob with the options around it, or a dropdown for long lists | `select`, `input_select` |
 | Text | `text`, `input_text` |
 | Date and time | `date`, `time`, `datetime` |
 | Update: installed and latest version, install or skip | `update` |

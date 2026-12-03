@@ -19,12 +19,20 @@ class_name Knob3D
 signal on_value_changed(value: float)
 ## Emitted when the user lets go of the knob.
 signal on_released(value: float)
+## Emitted when the user presses the knob without turning it: a click from a distance,
+## or a fingertip pushed onto the middle of its face ([param from_afar] false). A timer
+## starts on it; a lock only takes clicks from afar, up close it wants turning.
+signal on_pressed(from_afar: bool)
 
 const ClickSound = preload ("res://assets/sound/click.wav")
 const FingerCollision = preload ("res://lib/utils/touch/finger_collision.gd")
 
-## Angle of [member min] and [member max], clockwise from the top.
+## The default angle between [member min] and [member max]; see [member sweep_degrees].
 const SWEEP = deg_to_rad(270.0)
+
+## What the user takes hold of: ridges around a dial, or a bar across it like the
+## thumb-turn of a door lock.
+enum Grip {RIDGES, BAR}
 ## Wrist roll ignored at the start of a turn, so pressing doesn't already turn it.
 const DEADZONE = deg_to_rad(4.0)
 ## A finger closer to the centre than this (of the radius) doesn't turn it alone.
@@ -38,26 +46,60 @@ const TRACK_COLOR = Color(1, 1, 1, 0.18)
 		accent = new_value
 		if is_node_ready():
 			_update_arc()
+			_light_stops()
 
 @export var min: float = 0.0:
 	set(new_value):
 		min = new_value
 		if is_node_ready():
 			value = value
+			_update_stops()
 
 @export var max: float = 100.0:
 	set(new_value):
 		max = new_value
 		if is_node_ready():
 			value = value
+			_update_stops()
 
 @export var step: float = 1.0
+
+## How far it turns from [member min] to [member max], centred on the top: 270 for a
+## dial, 90 for a lock's thumb-turn.
+@export_range(30.0, 330.0) var sweep_degrees: float = 270.0:
+	set(new_value):
+		sweep_degrees = new_value
+		if is_node_ready():
+			_update_stops()
+			_update_value()
+
+@export var grip: Grip = Grip.RIDGES:
+	set(new_value):
+		grip = new_value
+		if is_node_ready():
+			_update()
 
 @export var value: float = 0.0:
 	set(new_value):
 		value = _snap(new_value)
 		if is_node_ready():
 			_update_value()
+
+## Names written around the rim, one per step from [member min]: a fan's speeds
+## ["Off", "1", "2", "3"], or a select's options. The current one is lit.
+@export var stops: PackedStringArray = []:
+	set(new_value):
+		stops = new_value
+		if is_node_ready():
+			_update_stops()
+
+## The arc filling up to the value. A selector, whose stops are choices rather than an
+## amount, hides it.
+@export var show_arc: bool = true:
+	set(new_value):
+		show_arc = new_value
+		if is_node_ready():
+			_arc.visible = show_arc
 
 ## Text after the value in the label, e.g. "%" or "°C".
 @export var label_unit: String = ""
@@ -84,6 +126,7 @@ var _dial: Node3D
 var _cap: MeshInstance3D
 var _arc: MeshInstance3D
 var _label: Label3D
+var _stops_root: Node3D
 var _body: StaticBody3D
 var _body_shape: CollisionShape3D
 var _area: Area3D
@@ -112,6 +155,11 @@ var _exact := 0.0
 var _speed := 0.0
 var _last_touch_usec := 0
 
+## Whether the current press or touch turned the knob, and whether a fingertip pushed
+## the middle of its face; a press that didn't turn it is a click.
+var _turned := false
+var _poked := false
+
 ## Below this speed a turn is one to one; at the fast one it gets all of [member acceleration].
 const SLOW_SPEED = deg_to_rad(60.0)
 const FAST_SPEED = deg_to_rad(400.0)
@@ -139,10 +187,14 @@ func _snap(new_value: float) -> float:
 		clamped = min + roundf((clamped - min) / step) * step
 	return clampf(clamped, minf(min, max), maxf(min, max))
 
-## Clockwise angle from the top for [param for_value], -SWEEP/2 at min.
+## Clockwise angle from the top for [param for_value], half the sweep left of it at min.
 func angle_of(for_value: float) -> float:
 	var t = 0.0 if is_equal_approx(max, min) else (for_value - min) / (max - min)
-	return -SWEEP / 2 + clampf(t, 0.0, 1.0) * SWEEP
+	return -sweep() / 2 + clampf(t, 0.0, 1.0) * sweep()
+
+## The angle between min and max, in radians.
+func sweep() -> float:
+	return deg_to_rad(sweep_degrees)
 
 ## A hand starts turning: what follows adds to the current value, from rest.
 func _start_turn():
@@ -151,7 +203,7 @@ func _start_turn():
 
 ## The hand turned [param clockwise] radians in [param elapsed] seconds.
 func _turn_by_hand(clockwise: float, elapsed: float):
-	_exact = clampf(_exact + accelerated(clockwise, elapsed) / SWEEP * (max - min), minf(min, max), maxf(min, max))
+	_exact = clampf(_exact + accelerated(clockwise, elapsed) / sweep() * (max - min), minf(min, max), maxf(min, max))
 	_set_from_input(_exact)
 
 ## How far a turn of [param clockwise] radians in [param elapsed] seconds turns the
@@ -164,7 +216,7 @@ func accelerated(clockwise: float, elapsed: float) -> float:
 
 ## Turns the knob by [param clockwise] radians, as the user does.
 func turn(clockwise: float):
-	_set_from_input(value + clockwise / SWEEP * (max - min))
+	_set_from_input(value + clockwise / sweep() * (max - min))
 
 func _set_from_input(new_value: float):
 	if disabled:
@@ -174,6 +226,7 @@ func _set_from_input(new_value: float):
 	if is_equal_approx(value, old_value):
 		return
 
+	_turned = true
 	_tick()
 
 	if emit_interval <= 0:
@@ -209,6 +262,7 @@ func _on_press_down(event: EventPointer):
 	_initiator = event.initiator
 	_start_basis = _ray.global_transform.basis.orthonormalized()
 	_start_turn()
+	_turned = false
 	_twisting = false
 	_roll = 0.0
 	_last_roll = 0.0
@@ -221,6 +275,8 @@ func _on_press_up(_event: EventPointer):
 	_initiator = null
 	_set_held(false)
 	on_released.emit(value)
+	if not _turned and not disabled:
+		on_pressed.emit(true)
 
 ## Roll of the ray around its own pointing direction since the press, clockwise as
 ## the user sees it. The pointing direction itself may wander, only the twist counts.
@@ -256,6 +312,9 @@ func _process(delta):
 # ---------------------------------------------------------------------------
 
 func _on_touch_enter(event: EventTouch):
+	if _touch_fingers.is_empty():
+		_turned = false
+		_poked = false
 	_touch(event)
 
 func _on_touch_move(event: EventTouch):
@@ -264,8 +323,11 @@ func _on_touch_move(event: EventTouch):
 func _on_touch_leave(_event: EventTouch):
 	if _touch_angle != null:
 		on_released.emit(value)
+	if _poked and not _turned and not disabled:
+		on_pressed.emit(false)
 	_touch_angle = null
 	_touch_fingers = []
+	_poked = false
 	_set_held(false)
 
 func _touch(event: EventTouch):
@@ -276,6 +338,9 @@ func _touch(event: EventTouch):
 	fingers.sort_custom(func(a, b): return a.type < b.type)
 	var types = fingers.map(func(finger): return finger.type)
 	var angle = _fingers_angle(fingers)
+	# One fingertip on the middle of the face pushes it rather than turning it
+	if fingers.size() == 1 and angle == null:
+		_poked = true
 
 	# A different set of fingers starts over, the knob doesn't jump
 	if types != _touch_fingers || _touch_angle == null || angle == null:
@@ -374,6 +439,17 @@ func _build():
 	indicator.material_override = indicator_material
 	_dial.add_child(indicator)
 
+	var bar = MeshInstance3D.new()
+	bar.name = "Bar"
+	bar.mesh = BoxMesh.new()
+	# Brushed metal, so it stands out from the rosette
+	var bar_material = StandardMaterial3D.new()
+	bar_material.albedo_color = Color(0.78, 0.79, 0.83)
+	bar_material.metallic = 0.6
+	bar_material.roughness = 0.35
+	bar.material_override = bar_material
+	_dial.add_child(bar)
+
 	_arc = MeshInstance3D.new()
 	_arc.mesh = ImmediateMesh.new()
 	var arc_material = StandardMaterial3D.new()
@@ -382,6 +458,7 @@ func _build():
 	arc_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	arc_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_arc.material_override = arc_material
+	_arc.visible = show_arc
 	add_child(_arc)
 
 	_label = Label3D.new()
@@ -413,6 +490,10 @@ func _build():
 	_area.add_child(_area_shape)
 	add_child(_area)
 
+	_stops_root = Node3D.new()
+	_stops_root.name = "Stops"
+	add_child(_stops_root)
+
 	_sound = AudioStreamPlayer.new()
 	_sound.stream = ClickSound
 	_sound.volume_db = -14
@@ -427,9 +508,17 @@ func _update():
 	var cap: CylinderMesh = _cap.mesh
 	cap.top_radius = radius * 0.94
 	cap.bottom_radius = radius
-	cap.height = depth
+	var bar_grip = grip == Grip.BAR
+	# A thumb-turn's rosette is flat, its bar stands out
+	var cap_depth = depth * 0.3 if bar_grip else depth
+	cap.height = cap_depth
 	cap.radial_segments = 48
-	_cap.position = Vector3(0, 0, depth / 2)
+	_cap.position = Vector3(0, 0, cap_depth / 2)
+	_dial.get_node("Ridges").visible = not bar_grip
+	var bar: MeshInstance3D = _dial.get_node("Bar")
+	bar.visible = bar_grip
+	(bar.mesh as BoxMesh).size = Vector3(radius * 0.4, radius * 1.75, depth * 0.7)
+	bar.position = Vector3(0, 0, cap_depth + depth * 0.35)
 
 	var ridges: MultiMesh = _dial.get_node("Ridges").multimesh
 	var count = 36
@@ -444,6 +533,10 @@ func _update():
 	var indicator: MeshInstance3D = _dial.get_node("Indicator")
 	(indicator.mesh as BoxMesh).size = Vector3(radius * 0.09, radius * 0.38, 0.001)
 	indicator.position = Vector3(0, radius * 0.6, depth + 0.0006)
+	(indicator.material_override as StandardMaterial3D).albedo_color = Color(0.12, 0.12, 0.15) if bar_grip else Color.WHITE
+	if bar_grip:
+		(indicator.mesh as BoxMesh).size = Vector3(radius * 0.12, radius * 0.5, 0.001)
+		indicator.position = Vector3(0, radius * 0.45, cap_depth + depth * 0.7 + 0.0006)
 
 	_label.position = Vector3(0, -radius - 0.014, 0.002)
 
@@ -457,6 +550,7 @@ func _update():
 	(_area_shape.shape as CylinderShape3D).height = depth + 0.03
 	_area_shape.position = Vector3(0, 0, (depth + 0.03) / 2)
 
+	_update_stops()
 	_update_value()
 
 func _update_value():
@@ -466,6 +560,7 @@ func _update_value():
 	var text = str(snappedf(value, step)) if step < 1 else str(roundi(value))
 	_label.text = (text + " " + label_unit).strip_edges()
 	_label.modulate.a = 0.4 if disabled else 1.0
+	_light_stops()
 	_update_arc()
 
 ## The track around the knob, filled up to the value.
@@ -476,14 +571,14 @@ func _update_arc():
 	mesh.clear_surfaces()
 	var inner = size.x / 2 + 0.004
 	var outer = inner + 0.004
-	var start = -SWEEP / 2
+	var start = -sweep() / 2
 	var current = angle_of(value)
 	var segments = 64
 
 	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in segments:
-		var a0 = start + SWEEP * i / segments
-		var a1 = start + SWEEP * (i + 1) / segments
+		var a0 = start + sweep() * i / segments
+		var a1 = start + sweep() * (i + 1) / segments
 		var filled = TRACK_COLOR * Color(1, 1, 1, 2.2) if disabled else accent
 		var color = filled if a1 <= current + 0.0001 else TRACK_COLOR
 		var p = [Vector3(sin(a0) * inner, cos(a0) * inner, 0.001), Vector3(sin(a0) * outer, cos(a0) * outer, 0.001),
@@ -492,3 +587,38 @@ func _update_arc():
 			mesh.surface_set_color(color)
 			mesh.surface_add_vertex(p[index])
 	mesh.surface_end()
+
+## A label per stop around the rim, at the angle of its value.
+func _update_stops():
+	if _stops_root == null:
+		return
+	for child in _stops_root.get_children():
+		_stops_root.remove_child(child)
+		child.queue_free()
+	var radius = size.x / 2 + 0.016
+	for i in stops.size():
+		var stop_value = min + i * step
+		var angle = angle_of(stop_value)
+		var label = Label3D.new()
+		label.text = stops[i]
+		label.pixel_size = 0.001
+		label.font_size = 13
+		label.outline_size = 0
+		label.render_priority = 30
+		label.position = Vector3(sin(angle) * radius, cos(angle) * radius, 0.002)
+		# Names beside the knob grow away from it
+		if sin(angle) < -0.3:
+			label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		elif sin(angle) > 0.3:
+			label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		label.set_meta("value", stop_value)
+		_stops_root.add_child(label)
+	_light_stops()
+
+## The stop at the current value is lit, the others dim.
+func _light_stops():
+	if _stops_root == null:
+		return
+	for label in _stops_root.get_children():
+		var current = is_equal_approx(label.get_meta("value"), value)
+		label.modulate = accent if current && !disabled else Color(1, 1, 1, 0.45)

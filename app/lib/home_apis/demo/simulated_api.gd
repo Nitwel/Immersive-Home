@@ -85,7 +85,7 @@ func set_state(entity: String, state: Variant, attributes: Dictionary = {}):
 			if str(state) in attrs.get("options", []):
 				current.state = str(state)
 		"timer":
-			_simulate_timer(current, state)
+			_simulate_timer(current, state, attributes)
 		"climate":
 			_simulate_climate(current, state, attributes)
 		"lock":
@@ -246,8 +246,13 @@ func _simulate_media_player(current: Dictionary, state, service_data: Dictionary
 				attrs["media_title"] = tracks[index][0]
 				attrs["media_artist"] = tracks[index][1]
 
-func _simulate_timer(current: Dictionary, state):
+func _simulate_timer(current: Dictionary, state, service_data: Dictionary = {}):
 	var attrs: Dictionary = current.attributes
+	# Like Home Assistant, a start with a duration runs for it until the timer is idle again
+	if not attrs.has("_configured"):
+		attrs["_configured"] = attrs.get("duration", "00:05:00")
+	if state == "start" and service_data.has("duration") and current.state == "idle":
+		attrs["duration"] = service_data["duration"]
 	var duration = _parse_duration(attrs.get("duration", "00:05:00"))
 	var now = Time.get_unix_time_from_system()
 
@@ -264,6 +269,7 @@ func _simulate_timer(current: Dictionary, state):
 			current.state = "paused"
 		"cancel":
 			attrs["finishes_at"] = null
+			attrs["duration"] = attrs["_configured"]
 			attrs["remaining"] = attrs.get("duration")
 			current.state = "idle"
 

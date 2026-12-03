@@ -95,6 +95,33 @@ func _ready():
 	knob._on_touch_leave(single)
 	_check(!knob.is_turning(), "taking the fingers away ends the turn")
 
+	# Pressing without turning is a click: from a distance, or a fingertip on the face
+	var presses = [0]
+	var afar = []
+	knob.on_pressed.connect(func(from_afar): presses[0] += 1; afar.append(from_afar))
+	ray.rotation = Vector3.ZERO
+	knob._on_press_down(event)
+	ray.rotate_object_local(Vector3.FORWARD, deg_to_rad(2)) # within the dead zone
+	knob._process(0.016)
+	knob._on_press_up(event)
+	_check(presses[0] == 1, "a click from afar without twisting presses it")
+	knob._on_press_down(event)
+	ray.rotate_object_local(Vector3.FORWARD, deg_to_rad(30))
+	knob._process(0.016)
+	knob._on_press_up(event)
+	_check(presses[0] == 1, "a click that twisted it isn't a press")
+	_place(index, Vector2(0.001, 0.001))
+	knob._on_touch_enter(single)
+	knob._on_touch_leave(single)
+	_check(presses[0] == 2 && afar == [true, false], "a fingertip pushed onto the middle presses it, and says it was close: %s" % [afar])
+	_place(index, Vector2(0, 0.028))
+	knob._on_touch_enter(single)
+	_place(index, Vector2(0, 0.028).rotated(deg_to_rad(30)))
+	knob._on_touch_move(single)
+	knob._on_touch_leave(single)
+	_check(presses[0] == 2, "a finger turning the rim doesn't press it")
+	knob.value = 85
+
 	knob.disabled = true
 	knob.turn(deg_to_rad(90))
 	_check(absf(knob.value - 85) <= 1, "a disabled knob doesn't turn")

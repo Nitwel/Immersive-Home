@@ -1,8 +1,14 @@
 extends Entity
+## number, input_number: a knob over the entity's range, its value and unit below.
 
 const Entity = preload ("../entity.gd")
 
-@onready var slider = $Slider
+## Ranges with more steps than this turn faster with a quick twist; narrow ones
+## (say 15-30 °C in halves) stay one to one for precision.
+const ACCELERATE_ABOVE_STEPS = 50
+const ACCELERATION = 2.5
+
+@onready var knob: Knob3D = $Knob
 
 # Called when the node enters the scene tree for the first time.
 func _ready():
@@ -17,7 +23,7 @@ func _ready():
 		set_state(new_state)
 	)
 
-	slider.on_value_changed.connect(func(value):
+	knob.on_value_changed.connect(func(value):
 		HomeApi.set_state(entity_id, value)
 	)
 
@@ -29,20 +35,24 @@ func set_state(state):
 	if attributes == null:
 		attributes = {}
 
-	# The slider clamps its value to the current range, so the range has to be set first.
+	# The knob clamps its value to the current range, so the range has to be set first.
 	if attributes.get("step") != null:
-		slider.step = float(attributes["step"])
+		knob.step = float(attributes["step"])
 
 	if attributes.get("min") != null:
-		slider.min = float(attributes["min"])
+		knob.min = float(attributes["min"])
 
 	if attributes.get("max") != null:
-		slider.max = float(attributes["max"])
+		knob.max = float(attributes["max"])
 
 	if attributes.get("unit_of_measurement") != null:
-		slider.label_unit = str(attributes["unit_of_measurement"])
+		knob.label_unit = str(attributes["unit_of_measurement"])
 
-	# "unavailable" / "unknown" keep the last known value
+	var steps = absf(knob.max - knob.min) / knob.step if knob.step > 0 else INF
+	knob.acceleration = ACCELERATION if steps > ACCELERATE_ABOVE_STEPS else 0.0
+
 	var value = str(state["state"])
-	if value.is_valid_float():
-		slider.value = float(value)
+	knob.disabled = not value.is_valid_float()
+	# "unavailable" / "unknown" keep the last known value; a hand still turning it wins
+	if value.is_valid_float() and not knob.is_turning():
+		knob.value = float(value)

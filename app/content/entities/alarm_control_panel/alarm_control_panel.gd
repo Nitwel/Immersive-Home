@@ -1,6 +1,8 @@
 extends Entity
-## alarm_control_panel: the alarm state, a code field when the panel needs one, and
-## arm buttons (home, away, night, ...) while disarmed or a disarm button while armed.
+## alarm_control_panel: the alarm state, the code when the panel needs one, and arm
+## buttons (home, away, night, ...) while disarmed or a disarm button while armed.
+## Number codes are typed on a keypad like the one by the door, each key pushed in by a
+## finger; text codes get a text field.
 
 const Entity = preload ("../entity.gd")
 const UI = preload ("../entity_ui.gd")
@@ -10,6 +12,12 @@ const WIDTH = 0.26
 const TOP = 0.08
 const BUTTON_SIZE = 0.04
 const BUTTON_GAP = 0.05
+## Keypad keys and the distance between their centres.
+const KEY_SIZE = 0.03
+const KEY_GAP = 0.035
+const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "backspace"]
+## Codes longer than this aren't typed on.
+const MAX_CODE_LENGTH = 12
 
 ## AlarmControlPanelEntityFeature flags
 const FEATURE_ARM_HOME = 1
@@ -46,6 +54,11 @@ var header_icon: Label3D
 var name_label: Label3D
 var state_label: Label3D
 var code_field: Input3D
+## The keypad for number codes, the dots for the digits typed so far, and the digits.
+var keypad: Node3D
+var code_label: Label3D
+var _code := ""
+var _use_keypad := false
 ## One [button, caption] per arm action, plus the disarm button last.
 var arm_buttons: Array = []
 var disarm_button: Button3D
@@ -65,6 +78,18 @@ func _ready():
 	code_field = UI.input(self, Vector3.ZERO, WIDTH - 0.024)
 	code_field.text = ""
 	code_field.placeholder = "Code"
+
+	code_label = UI.label(self, "", 22, Vector3.ZERO, HORIZONTAL_ALIGNMENT_CENTER)
+	keypad = Node3D.new()
+	keypad.name = "Keypad"
+	add_child(keypad)
+	for i in KEYS.size():
+		var key_name: String = KEYS[i]
+		var key = UI.icon_button(keypad, key_name, Vector3((i % 3 - 1) * KEY_GAP, -floori(i / 3.0) * KEY_GAP, 0), KEY_SIZE)
+		if key_name.length() == 1:
+			key.icon = false
+			key.font_size = 18
+		key.on_button_down.connect(func(): _type(key_name))
 
 	for action in ARM_ACTIONS:
 		var button = UI.icon_button(self, action[2], Vector3.ZERO, BUTTON_SIZE)
@@ -102,6 +127,7 @@ func set_state(state_info):
 	var has_code = attributes.get("code_format") != null
 	# Arming only asks for the code when code_arm_required is set (the default).
 	needs_code = has_code and (not disarmed or attributes.get("code_arm_required", true) != false)
+	_use_keypad = str(attributes.get("code_format")) == "number"
 
 	var shown_buttons = []
 	for i in ARM_ACTIONS.size():
@@ -124,8 +150,15 @@ func set_state(state_info):
 func _layout(show_code: bool, buttons: Array):
 	var y = TOP - 0.08
 
-	UI.set_shown(code_field, show_code)
-	if show_code:
+	UI.set_shown(code_field, show_code and not _use_keypad)
+	UI.set_shown(keypad, show_code and _use_keypad)
+	code_label.visible = show_code and _use_keypad
+	if show_code and _use_keypad:
+		_show_code()
+		code_label.position = Vector3(0, y - 0.012, 0)
+		keypad.position = Vector3(0, y - 0.03 - KEY_SIZE / 2, 0)
+		y -= 0.03 + 4 * KEY_GAP
+	elif show_code:
 		code_field.position = Vector3(0, y - 0.018, 0)
 		y -= 0.036
 
@@ -144,7 +177,27 @@ func _send(action: String):
 	if UI.is_unavailable(state):
 		return
 	var data = {}
-	if needs_code and code_field.text != "":
-		data["code"] = code_field.text
+	var code = _code if _use_keypad else code_field.text
+	if needs_code and code != "":
+		data["code"] = code
 	HomeApi.set_state(entity_id, action, data)
 	code_field.text = ""
+	_code = ""
+	_show_code()
+
+## A keypad key: a digit, C to clear, or backspace.
+func _type(key: String):
+	match key:
+		"C":
+			_code = ""
+		"backspace":
+			_code = _code.left(-1)
+		_:
+			if _code.length() < MAX_CODE_LENGTH:
+				_code += key
+	_show_code()
+
+## A dot per digit typed, never the digits.
+func _show_code():
+	code_label.text = "Code" if _code == "" else " ".join(PackedStringArray(range(_code.length()).map(func(_i): return "●")))
+	code_label.modulate = Color(1, 1, 1, 0.45 if _code == "" else 1.0)
