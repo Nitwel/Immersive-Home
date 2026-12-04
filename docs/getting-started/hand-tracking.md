@@ -45,4 +45,4 @@ Point at a widget with your left hand. A settings button appears on your hand; p
 
 ### Typing
 
-The virtual keyboard has a standard QWERTY layout. **Shift** applies to the next character, **Caps** keeps capital letters on, and the arrow keys move the cursor. **Enter** confirms the input, and the QR code button scans text from a QR code. In text fields you can double-click to select a word and triple-click to select everything.
+The virtual keyboard opens below the menu for the menu's fields, and right below the field for one in the room, like a text widget's. It has a standard QWERTY layout. **Shift** applies to the next character, **Caps** keeps capital letters on, and the arrow keys move the cursor. **Enter** confirms the input, and the QR code button scans text from a QR code. In text fields you can double-click to select a word and triple-click to select everything.

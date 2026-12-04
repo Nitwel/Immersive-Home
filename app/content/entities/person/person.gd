@@ -1,8 +1,10 @@
 extends Entity
-## person / device_tracker: who it is, where they are ("Home", "Away" or a zone
-## name) and a map like Home Assistant's map card, with the home zone and the
-## GPS accuracy around the position. The settings switch the map to a 3D diorama
-## with terrain, buildings and trees (map_3d.gd).
+## person / device_tracker: the portrait ringed in the colour of where they are
+## (green home, blue at a named zone, grey away), the zone as a chip, and a map like
+## Home Assistant's map card with the home zone and the GPS accuracy around the
+## position. Below: the room a Bermuda BLE tracker places them in, since when they
+## are where they are, and their phone's battery. The settings switch the map to a
+## 3D diorama with terrain, buildings and trees (map_3d.gd).
 
 const Entity = preload ("../entity.gd")
 const UI = preload ("../entity_ui.gd")
@@ -13,12 +15,15 @@ const MarkerShader = preload ("./marker.gdshader")
 const MapPan = preload ("./map_pan.gd")
 
 const WIDTH = 0.30
-const HEIGHT = 0.28
-const MAP_SIZE = Vector2(0.28, 0.19)
+const PAD = 0.012
+const MAP_SIZE = Vector2(0.276, 0.19)
+## Top of the map, below the portrait, name and zone
+const MAP_TOP = -0.074
+const ROW_HEIGHT = 0.02
 ## Footprint of the 3D map (width x depth); tilted it fits the 2D map's area.
 ## Narrower than the card: its front edge comes towards the viewer and looks wider.
 const MAP_3D_SIZE = Vector2(0.24, 0.19)
-const AVATAR_SIZE = 0.036
+const AVATAR_SIZE = 0.052
 const SETTINGS_SIZE = Vector2(0.18, 0.085)
 ## Zoom used when only the position is shown (home is too far away to fit).
 const DEFAULT_ZOOM = 14
@@ -27,13 +32,20 @@ const DEFAULT_ZOOM_3D = 16
 const MIN_FIT_ZOOM = 11
 
 const ACCENT = Color(0.949, 0.353, 0.22)
-const HOME_ZONE_COLOR = Color(1.0, 0.6, 0.0, 0.18)
+const HOME_COLOR = Color(0.45, 0.85, 0.55)
+const ZONE_COLOR = Color(0.42, 0.71, 1.0)
+const AWAY_COLOR = Color(0.62, 0.64, 0.68)
+const HOME_ZONE_COLOR = Color(0.45, 0.85, 0.55, 0.2)
 const ACCURACY_COLOR = Color(0.35, 0.65, 1.0, 0.18)
 
 var avatar: MeshInstance3D
 var avatar_label: Label3D
 var name_label: Label3D
 var state_label: Label3D
+var zone_chip: Panel3D
+var panel: Panel3D
+## Rows under the map: [icon, text] per row, for the room, since when and the battery
+var rows: Array = []
 var map: MapView
 var map_3d: Map3D
 var no_location_label: Label3D
@@ -57,6 +69,11 @@ var _home_zone = null
 ## Zoom steps the user added with the +/- buttons on top of the automatic zoom.
 var _zoom_offset := 0.0
 var _auto_zoom := DEFAULT_ZOOM
+## Entities next to the person: Bermuda's area sensor and where the battery is read
+var _area_id := ""
+var _battery_id := ""
+var _battery_name := ""
+var _companions_found := false
 
 func _ready():
 	super()
@@ -92,9 +109,9 @@ func _ready():
 	)
 
 func _build():
-	UI.card(self, Vector2(WIDTH, HEIGHT))
-	var top = HEIGHT / 2.0 - 0.012 - AVATAR_SIZE / 2.0
-	var left = -WIDTH / 2.0 + 0.012
+	panel = UI.card(self, Vector2(WIDTH, 0.3))
+	var top = -PAD - AVATAR_SIZE / 2.0
+	var left = -WIDTH / 2.0 + PAD
 
 	avatar = MeshInstance3D.new()
 	avatar.mesh = QuadMesh.new()
@@ -103,20 +120,31 @@ func _build():
 	material.shader = MarkerShader
 	material.render_priority = 13
 	material.set_shader_parameter("color", ACCENT)
-	material.set_shader_parameter("border", 0.08)
+	material.set_shader_parameter("border", 0.1)
 	avatar.material_override = material
 	avatar.position = Vector3(left + AVATAR_SIZE / 2.0, top, 0.001)
 	add_child(avatar)
-	avatar_label = UI.label(self, "", 16, avatar.position + Vector3(0, 0, 0.001), HORIZONTAL_ALIGNMENT_CENTER)
+	avatar_label = UI.label(self, "", 20, avatar.position + Vector3(0, 0, 0.001), HORIZONTAL_ALIGNMENT_CENTER)
 
-	var text_left = left + AVATAR_SIZE + 0.01
-	name_label = UI.label(self, entity_id, 22, Vector3(text_left, top + 0.007, 0))
-	state_label = UI.label(self, "", 16, Vector3(text_left, top - 0.011, 0))
-	state_label.modulate = Color(1, 1, 1, 0.75)
+	var text_left = left + AVATAR_SIZE + 0.012
+	name_label = UI.label(self, entity_id, 18, Vector3(text_left, top + 0.01, 0))
+	name_label.font = UI.CaptionFont
+	zone_chip = UI.glass(self, Vector2(0.05, 0.02))
+	zone_chip.corner_radius = 0.01
+	zone_chip.material_override.render_priority = 2
+	state_label = UI.label(zone_chip, "", 12, Vector3(0, 0, 0.001), HORIZONTAL_ALIGNMENT_CENTER)
+	state_label.font = UI.CaptionFont
+
+	for i in 3:
+		var row_icon = UI.label(self, "", 13, Vector3.ZERO, HORIZONTAL_ALIGNMENT_CENTER, true)
+		row_icon.modulate = UI.MUTED_COLOR
+		var row_text = UI.label(self, "", 12, Vector3.ZERO)
+		row_text.modulate = Color(0.85, 0.86, 0.89)
+		rows.append([row_icon, row_text])
 
 	map = MapView.new()
 	map.size = MAP_SIZE
-	map.position = Vector3(0, -HEIGHT / 2.0 + 0.01 + MAP_SIZE.y / 2.0, 0.001)
+	map.position = Vector3(0, MAP_TOP - MAP_SIZE.y / 2.0, 0.001)
 	add_child(map)
 
 	# The diorama hangs from the top edge of the map area and tilts towards the viewer.
@@ -150,8 +178,8 @@ func _build():
 
 func _build_settings():
 	settings = Node3D.new()
-	settings.position = Vector3(WIDTH / 2.0 + 0.01 + SETTINGS_SIZE.x / 2.0, HEIGHT / 2.0 - SETTINGS_SIZE.y / 2.0, 0)
-	UI.glass(settings, SETTINGS_SIZE)
+	settings.position = Vector3(WIDTH / 2.0 + 0.01 + SETTINGS_SIZE.x / 2.0, -SETTINGS_SIZE.y / 2.0, 0)
+	UI.backdrop(settings, SETTINGS_SIZE)
 	var left = -SETTINGS_SIZE.x / 2.0 + 0.012
 	var right = SETTINGS_SIZE.x / 2.0 - 0.02
 	UI.label(settings, "Map Settings", 18, Vector3(left, SETTINGS_SIZE.y / 2.0 - 0.018, 0))
@@ -182,13 +210,25 @@ func set_state(state_info):
 	var attributes = UI.attributes_of(state_info)
 	var person_name = UI.entity_name(entity_id, attributes)
 
-	name_label.text = person_name
+	UI.fit_label(name_label, person_name, WIDTH - PAD * 2 - AVATAR_SIZE - 0.012 - (0.08 if use_3d_map.value else 0.0))
 	state_label.text = _state_text(state)
 	avatar_label.text = _initials(person_name)
+	var color = zone_color(state)
+	(avatar.material_override as ShaderMaterial).set_shader_parameter("color", color)
+	zone_chip.fill = Color(color, 0.18)
+	zone_chip.fill_border = Color(color, 0.5)
+	state_label.modulate = color.lightened(0.2)
+	var chip_width = UI.text_width(state_label.text, 12, UI.CaptionFont) + 0.018
+	zone_chip.size = Vector2(chip_width, 0.02)
+	zone_chip.position = Vector3(-WIDTH / 2.0 + PAD + AVATAR_SIZE + 0.012 + chip_width / 2, -PAD - AVATAR_SIZE / 2.0 - 0.012, 0.0005)
 
 	var picture_url = attributes.get("entity_picture")
 	_load_picture(str(picture_url) if picture_url != null else "")
 
+	if not _companions_found:
+		_companions_found = true
+		_find_companions(attributes, person_name)
+	_show_rows()
 	_update_map()
 
 func _update_map():
@@ -234,7 +274,7 @@ func _update_map():
 	if accuracy > 0:
 		circles.append({"lat": location.x, "lon": location.y, "radius": accuracy, "color": ACCURACY_COLOR})
 
-	markers.append({"lat": location.x, "lon": location.y, "texture": picture, "text": avatar_label.text, "color": ACCENT, "diameter": 0.028})
+	markers.append({"lat": location.x, "lon": location.y, "texture": picture, "text": avatar_label.text, "color": zone_color(state), "diameter": 0.028})
 
 	# Fit home and the position together when they're close enough, like Home
 	# Assistant's map fits its markers; otherwise centre on the position. The 3D
@@ -264,7 +304,7 @@ func _update_map():
 ## them there, so in 3D they move up next to the name.
 func _place_zoom_buttons(in_3d: bool):
 	if in_3d:
-		var y = HEIGHT / 2.0 - 0.012 - AVATAR_SIZE / 2.0
+		var y = -PAD - AVATAR_SIZE / 2.0
 		zoom_in.position = Vector3(WIDTH / 2.0 - 0.024, y, 0.004)
 		zoom_out.position = Vector3(WIDTH / 2.0 - 0.05, y, 0.004)
 		recenter.position = Vector3(WIDTH / 2.0 - 0.076, y, 0.004)
@@ -288,6 +328,105 @@ func _change_zoom(direction: int):
 	# Buttons step to the next whole level, also after a pinch left it in between.
 	_zoom_offset = clampi(roundi(_auto_zoom + _zoom_offset) + direction, Tiles.MIN_ZOOM, Tiles.MAX_ZOOM) - _auto_zoom
 	_update_map()
+
+## "Living room · since 17:42" (the room from Bermuda when there is one, else the
+## zone), for pointing at a person from afar.
+static func whereabouts(id: String, state_info) -> String:
+	var attributes = UI.attributes_of(state_info)
+	var place = _state_text(str(state_info.state)) if state_info != null else "Unknown"
+	var trackers = [id] if not id.begins_with("person.") else attributes.get("device_trackers", []) + ([attributes.source] if attributes.get("source") != null else [])
+	for tracker in trackers:
+		var area = await HomeApi.get_state("sensor.%s_area" % str(tracker).split(".")[-1])
+		if area != null and not UI.is_unavailable(str(area.state)):
+			place = str(area.state)
+			break
+	var since = UI.last_changed(state_info)
+	if since <= 0:
+		return place
+	return "%s · since %s" % [place, _since_text(since)]
+
+## "17:42", "yesterday 23:10" or "Mon 1 Dec".
+static func _since_text(since: float) -> String:
+	var day = UI.format_day(int(since))
+	match day:
+		"Today": return UI.format_clock(int(since))
+		"Yesterday": return "yesterday " + UI.format_clock(int(since))
+	return day
+
+## Green at home, blue at a named zone, grey away or unknown.
+static func zone_color(state: String) -> Color:
+	match state:
+		"home": return HOME_COLOR
+		"not_home", "unknown", "unavailable": return AWAY_COLOR
+	return ZONE_COLOR
+
+## Looks for what knows more about the person than their tracker: the area sensor
+## Bermuda makes for a BLE tracker (sensor.<tracker>_area) and the battery of their
+## phone (an attribute of the tracker, or sensor.<tracker>_battery_level).
+func _find_companions(attributes: Dictionary, person_name: String):
+	var trackers = []
+	if entity_id.begins_with("person."):
+		for tracker in attributes.get("device_trackers", []):
+			trackers.append(str(tracker))
+		if attributes.get("source") != null and str(attributes.source) not in trackers:
+			trackers.append(str(attributes.source))
+	else:
+		trackers = [entity_id]
+
+	for tracker in trackers:
+		var object = tracker.split(".")[-1]
+		var tracker_state = await HomeApi.get_state(tracker)
+		if _area_id == "" and await HomeApi.get_state("sensor.%s_area" % object) != null:
+			_area_id = "sensor.%s_area" % object
+		if _battery_id == "":
+			for candidate in [tracker, "sensor.%s_battery_level" % object, "sensor.%s_battery" % object]:
+				var info = tracker_state if candidate == tracker else await HomeApi.get_state(candidate)
+				if info != null and (candidate != tracker or UI.attributes_of(info).get("battery_level") != null):
+					_battery_id = candidate
+					# A tracker's own battery is just the battery; a person's, their phone's
+					var tracker_name = UI.entity_name(tracker, UI.attributes_of(tracker_state)) if tracker_state != null else object
+					var device = UI.DeviceUtils.strip_prefix(tracker_name, person_name)
+					_battery_name = "Battery" if tracker == entity_id else device.substr(0, 1).to_upper() + device.substr(1)
+					break
+
+	for id in [_area_id, _battery_id]:
+		if id != "" and id != entity_id:
+			await HomeApi.watch_state(id, func(_new_state): _show_rows())
+	_show_rows()
+
+## The room, since when, and the battery; then sizes the card to the rows shown.
+func _show_rows():
+	if _state_info == null:
+		return
+	var texts = []
+	if _area_id != "":
+		var area = await HomeApi.get_state(_area_id)
+		if area != null and not UI.is_unavailable(str(area.state)):
+			texts.append(["meeting_room", "%s · via Bermuda" % area.state])
+	var since = UI.last_changed(_state_info)
+	if since > 0:
+		var when = _since_text(since)
+		texts.append(["schedule", "%s since %s" % [_state_text(str(_state_info.state)), when]])
+	if _battery_id != "":
+		var info = await HomeApi.get_state(_battery_id)
+		var level = UI.attributes_of(info).get("battery_level") if _battery_id.begins_with("device_tracker.") or _battery_id.begins_with("person.") else (info.state if info != null else null)
+		if level != null and str(level).is_valid_float():
+			texts.append(["smartphone", "%s %d %%" % [_battery_name if _battery_name != "" else "Phone", roundi(float(level))]])
+
+	var left = -WIDTH / 2.0 + PAD
+	var y = MAP_TOP - MAP_SIZE.y - 0.008
+	for i in rows.size():
+		var shown = i < texts.size()
+		rows[i][0].visible = shown
+		rows[i][1].visible = shown
+		if shown:
+			rows[i][0].text = texts[i][0]
+			rows[i][1].text = texts[i][1]
+			rows[i][0].position = Vector3(left + 0.007, y - ROW_HEIGHT / 2, 0)
+			rows[i][1].position = Vector3(left + 0.02, y - ROW_HEIGHT / 2, 0)
+			y -= ROW_HEIGHT
+	var height = -y + PAD - (0.004 if not texts.is_empty() else 0.008)
+	UI.resize_card(self, panel, Vector2(WIDTH, height), -height / 2.0)
 
 static func _location(attributes: Dictionary):
 	if attributes.get("latitude") == null or attributes.get("longitude") == null:

@@ -5,6 +5,7 @@ const Initiator = preload ("res://lib/utils/pointer/initiator.gd")
 const Finger = preload ("res://lib/utils/touch/finger.gd")
 const Touch = preload ("res://lib/utils/touch/touch.gd")
 const Collide = preload ("res://lib/utils/touch/collide.gd")
+const FingerCollision = preload ("res://lib/utils/touch/finger_collision.gd")
 const Miniature = preload ("res://content/system/miniature/miniature.gd")
 
 @onready var ray: RayCast3D = $Raycast
@@ -31,6 +32,7 @@ var hand_active = false:
 			pointer.set_physics_process(value)
 var initiator: Initiator = Initiator.new()
 var collide: Collide
+var thumb_area: Area3D
 var pointer: Pointer
 var press_distance = 0.02
 var grip_distance = 0.02
@@ -46,6 +48,8 @@ func _setup_hand():
 
 	collide = Collide.new(hand, hand_mesh, index_tip.get_node("Marker3D"), Finger.Type.INDEX_RIGHT)
 	add_child(collide)
+
+	thumb_area = FingerCollision.setup_hand(hand_mesh.get_parent(), true, thumb_tip)
 
 	initiator.type = Initiator.Type.HAND_RIGHT
 	initiator.node = self
@@ -71,6 +75,8 @@ func _apply_hand_active(value: bool):
 	if !value: _release_pinches()
 	hand_active = value
 	$IndexTip/TouchArea/CollisionShape3D.disabled = !value
+	if thumb_area != null:
+		thumb_area.get_child(0).disabled = !value
 	hand_mesh.visible = value
 
 func _process(_delta):

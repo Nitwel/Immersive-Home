@@ -100,32 +100,50 @@ func _initial_states() -> Dictionary:
 			"friendly_name": "Light settings", "brightness": 255, "rgb_color": [120, 180, 255],
 			"supported_color_modes": ["rgb"], "effect_list": ["None", "Rainbow"], "effect": "None"}},
 
-		"switch.on": {"state": "on", "attributes": {"friendly_name": "Switch on"}},
+		"switch.on": {"state": "on", "attributes": {"friendly_name": "Coffee machine", "current_power_w": 1240}},
 		"switch.off": {"state": "off", "attributes": {"friendly_name": "Switch off"}},
 		"switch.unavailable": {"state": "unavailable", "attributes": {"friendly_name": "Switch unavailable"}},
+
+		# A smart plug with everything such a device brings, for the device card
+		"switch.coffee_machine": {"state": "on", "attributes": {"friendly_name": "Coffee Machine"}},
+		"sensor.coffee_machine_power": {"state": "1240.0", "attributes": {"friendly_name": "Coffee Machine Power",
+			"unit_of_measurement": "W", "device_class": "power", "state_class": "measurement"}},
+		"sensor.coffee_machine_energy": {"state": "0.8412", "attributes": {"friendly_name": "Coffee Machine Energy",
+			"unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total_increasing"}},
+		"switch.coffee_machine_child_lock": {"state": "off", "attributes": {"friendly_name": "Coffee Machine Child Lock"}},
+		"sensor.coffee_machine_voltage": {"state": "231.2", "attributes": {"friendly_name": "Coffee Machine Voltage",
+			"unit_of_measurement": "V", "device_class": "voltage"}},
+		"update.coffee_machine_firmware": {"state": "off", "attributes": {"friendly_name": "Coffee Machine Firmware",
+			"installed_version": "1.4.2", "latest_version": "1.4.2"}},
 
 		"sensor.temperature": {"state": "21.4", "attributes": {
 			"friendly_name": "Temperature", "unit_of_measurement": "°C", "device_class": "temperature",
 			"state_class": "measurement"}},
-		"sensor.text": {"state": "Dishwasher running", "attributes": {"friendly_name": "Status"}},
+		"sensor.humidity": {"state": "46", "attributes": {
+			"friendly_name": "Bathroom humidity", "unit_of_measurement": "%", "device_class": "humidity",
+			"state_class": "measurement"}},
+		"sensor.text": {"state": "Dishwasher running", "last_changed": now - 2400, "attributes": {"friendly_name": "Status"}},
 		"sensor.unavailable": {"state": "unavailable", "attributes": {
 			"friendly_name": "Humidity", "unit_of_measurement": "%", "device_class": "humidity"}},
 
-		"binary_sensor.on": {"state": "on", "attributes": {"friendly_name": "Window open", "device_class": "window"}},
-		"binary_sensor.off": {"state": "off", "attributes": {"friendly_name": "Motion", "device_class": "motion"}},
+		"binary_sensor.on": {"state": "on", "last_changed": now - 720, "attributes": {"friendly_name": "Front door", "device_class": "door"}},
+		"binary_sensor.off": {"state": "off", "last_changed": now - 1500, "attributes": {"friendly_name": "Hallway", "device_class": "motion"}},
+		"binary_sensor.leak": {"state": "on", "last_changed": now - 180, "attributes": {"friendly_name": "Under the sink", "device_class": "moisture"}},
 		"binary_sensor.unavailable": {"state": "unavailable", "attributes": {"friendly_name": "Door"}},
 
 		"media_player.playing": {"state": "playing", "attributes": {
 			"friendly_name": "Living room speaker", "media_title": "Northern Lights", "media_artist": "The Placeholders",
-			"volume_level": 0.35, "_tracks": [["Northern Lights", "The Placeholders"], ["Second Song", "Test Artist"], ["Third One", "Mock Band"]]}},
+			"volume_level": 0.35, "media_position": 102, "media_duration": 245, "_tracks": [["Northern Lights", "The Placeholders"], ["Second Song", "Test Artist"], ["Third One", "Mock Band"]]}},
 		"media_player.paused": {"state": "paused", "attributes": {
-			"friendly_name": "Kitchen speaker", "media_title": "Paused track", "media_artist": "Someone", "volume_level": 0.6}},
+			"friendly_name": "Kitchen speaker", "media_title": "Paused track", "media_artist": "Someone", "volume_level": 0.6, "media_position": 3725, "media_duration": 5400}},
 		"media_player.off": {"state": "off", "attributes": {"friendly_name": "TV"}},
 		"media_player.settings": {"state": "paused", "attributes": {"friendly_name": "Settings player", "volume_level": 0.5}},
 
 		"camera.idle": {"state": "idle", "attributes": {"friendly_name": "Front door"}},
 		"camera.unavailable": {"state": "unavailable", "attributes": {"friendly_name": "Garage"}},
 		"camera.settings": {"state": "idle", "attributes": {"friendly_name": "Camera settings"}},
+		"camera.garden": {"state": "streaming", "attributes": {"friendly_name": "Garden", "entity_picture": "res://assets/ComfyUI_00480_2.png"}},
+		"binary_sensor.garden_motion": {"state": "off", "last_changed": now - 120, "attributes": {"friendly_name": "Garden motion", "device_class": "motion"}},
 
 		"button.text": {"state": "unknown", "attributes": {"friendly_name": "Restart"}},
 		"button.icon": {"state": "unknown", "attributes": {"friendly_name": "icon:power_settings_new"}},
@@ -148,11 +166,13 @@ func _initial_states() -> Dictionary:
 
 		# Domains reusing an existing widget
 		"input_boolean.guest_mode": {"state": "on", "attributes": {"friendly_name": "Guest mode"}},
-		"automation.night_lights": {"state": "off", "attributes": {"friendly_name": "Night lights automation"}},
+		"automation.night_lights": {"state": "on", "attributes": {"friendly_name": "Night lights",
+			"last_triggered": Time.get_datetime_string_from_unix_time(int(Time.get_unix_time_from_system()) - 600) + "+00:00"}},
 		"input_number.volume": {"state": "30", "attributes": {"friendly_name": "Volume", "min": 0, "max": 50, "step": 5}},
 		"input_button.doorbell": {"state": "unknown", "attributes": {"friendly_name": "Ring doorbell"}},
-		"scene.movie": {"state": "unknown", "attributes": {"friendly_name": "Movie time"}},
-		"script.good_night": {"state": "off", "attributes": {"friendly_name": "Good night"}},
+		"scene.movie": {"state": "unknown", "attributes": {"friendly_name": "Movie night",
+			"entity_id": ["light.a", "light.b", "light.c", "light.d", "media_player.tv", "cover.blinds"]}},
+		"script.good_night": {"state": "on", "attributes": {"friendly_name": "Good night"}},
 		"counter.coffees": {"state": "3", "attributes": {"friendly_name": "Coffees today", "step": 1}},
 
 		"select.fan_mode": {"state": "medium", "attributes": {"friendly_name": "Fan mode", "options": ["low", "medium", "high", "auto"]}},
@@ -182,8 +202,14 @@ func _initial_states() -> Dictionary:
 		"date.unknown": {"state": "unknown", "attributes": {"friendly_name": "Unset date"}},
 
 		# Made-up positions around a public landmark (Brandenburg Gate, Berlin)
-		"zone.home": {"state": "2", "attributes": {"friendly_name": "Home", "latitude": 52.5163, "longitude": 13.3777, "radius": 120, "icon": "mdi:home", "passive": false}},
-		"person.alice": {"state": "home", "attributes": {"friendly_name": "Alice Example", "latitude": 52.5164, "longitude": 13.3781, "gps_accuracy": 25, "source": "device_tracker.alice_phone"}},
+		"zone.home": {"state": "2", "attributes": {"friendly_name": "Home", "latitude": 52.5163, "longitude": 13.3777, "radius": 120, "icon": "mdi:home", "passive": false,
+			"persons": ["person.alice", "person.dana"]}},
+		"person.dana": {"state": "home", "attributes": {"friendly_name": "Dana Meyer"}},
+		"person.alice": {"state": "home", "last_changed": now - 5400, "attributes": {"friendly_name": "Alice Example", "latitude": 52.5164, "longitude": 13.3781, "gps_accuracy": 25, "source": "device_tracker.alice_phone",
+			"device_trackers": ["device_tracker.alice_phone"]}},
+		"device_tracker.alice_phone": {"state": "home", "attributes": {"friendly_name": "Alice Example phone", "source_type": "gps", "battery_level": 64}},
+		# Bermuda's area sensor for Alice's phone: the room it is in
+		"sensor.alice_phone_area": {"state": "Living room", "attributes": {"friendly_name": "Alice phone area"}},
 		"person.bob": {"state": "not_home", "attributes": {"friendly_name": "Bob", "latitude": 52.5215, "longitude": 13.4110, "gps_accuracy": 60, "source": "device_tracker.bob_phone"}},
 		"device_tracker.work_phone": {"state": "Work", "attributes": {"friendly_name": "Work phone", "source_type": "gps", "latitude": 52.5096, "longitude": 13.3760, "gps_accuracy": 15, "battery_level": 80}},
 		"device_tracker.router": {"state": "home", "attributes": {"friendly_name": "Laptop", "source_type": "router", "ip": "192.0.2.10"}},
@@ -192,17 +218,17 @@ func _initial_states() -> Dictionary:
 		"device_tracker.hiker": {"state": "not_home", "attributes": {"friendly_name": "Hiking watch", "source_type": "gps", "latitude": 47.4211, "longitude": 10.9853, "gps_accuracy": 30}},
 		# supported_features: open 1, close 2, set_position 4, stop 8
 		"cover.living_room_blinds": {"state": "open", "attributes": {
-			"friendly_name": "Living room blinds", "device_class": "blind", "current_position": 60, "supported_features": 15}},
+			"friendly_name": "Living room blinds", "device_class": "blind", "current_position": 40, "current_tilt_position": 30, "supported_features": 143}},
 		"cover.curtains": {"state": "closed", "attributes": {
 			"friendly_name": "Bedroom curtains", "device_class": "curtain", "current_position": 0, "supported_features": 15}},
 		"cover.garage": {"state": "closed", "attributes": {
 			"friendly_name": "Garage door", "device_class": "garage", "supported_features": 11}},
 		"cover.unavailable": {"state": "unavailable", "attributes": {"friendly_name": "Shutter", "device_class": "shutter"}},
 
-		# supported_features: set_speed 1, oscillate 2, preset_mode 8, turn_off 16, turn_on 32
+		# supported_features: set_speed 1, oscillate 2, direction 4, preset_mode 8, turn_off 16, turn_on 32
 		"fan.ceiling": {"state": "on", "attributes": {
 			"friendly_name": "Ceiling fan", "percentage": 66, "percentage_step": 33.333333, "oscillating": false,
-			"preset_modes": ["auto", "sleep", "nature"], "preset_mode": null, "supported_features": 59}},
+			"preset_modes": ["breeze", "sleep", "smart"], "preset_mode": "breeze", "direction": "forward", "supported_features": 63}},
 		"fan.desk": {"state": "off", "attributes": {
 			"friendly_name": "Desk fan", "percentage": 0, "percentage_step": 1, "supported_features": 49}},
 		"fan.simple": {"state": "on", "attributes": {"friendly_name": "Bathroom fan", "supported_features": 48}},
@@ -252,12 +278,18 @@ func _initial_states() -> Dictionary:
 			"friendly_name": "Home Assistant Core Update", "title": "Home Assistant Core", "installed_version": "2026.10.4",
 			"latest_version": "2026.11.2", "in_progress": false, "update_percentage": null,
 			"release_summary": "Fixes for the energy dashboard and faster startup.", "supported_features": 29}},
+		"update.coffee_firmware_new": {"state": "on", "attributes": {"friendly_name": "Coffee Machine Firmware", "title": "Coffee machine firmware",
+			"installed_version": "1.4.2", "latest_version": "1.5.0", "in_progress": false, "supported_features": 5,
+			"release_summary": "Brews a second cup faster and fixes the descaling reminder."}},
+		"update.installing": {"state": "on", "attributes": {"friendly_name": "Hue bridge", "installed_version": "1.62", "latest_version": "1.64",
+			"in_progress": true, "update_percentage": 45, "supported_features": 5}},
 		"update.firmware": {"state": "off", "attributes": {
 			"friendly_name": "Bulb firmware", "installed_version": "1.4.2", "latest_version": "1.4.2", "in_progress": false,
 			"supported_features": 5}},
 
-		"event.doorbell": {"state": _iso(now - 300), "attributes": {
-			"friendly_name": "Front doorbell", "device_class": "doorbell", "event_type": "ring", "event_types": ["ring"]}},
+		"event.doorbell": {"state": _iso(now - 40), "attributes": {
+			"friendly_name": "Front doorbell", "device_class": "doorbell", "event_type": "ring", "event_types": ["ring"],
+			"_history": [["ring", 3 * 3600], ["ring", 26 * 3600], ["ring", 30 * 3600]]}},
 		"event.remote": {"state": _iso(now - 7200), "attributes": {
 			"friendly_name": "Living room remote", "device_class": "button", "event_type": "double_press",
 			"event_types": ["single_press", "double_press", "long_press"]}},
@@ -273,7 +305,13 @@ func _initial_states() -> Dictionary:
 
 		"calendar.family": {"state": "on", "attributes": {
 			"friendly_name": "Family", "message": "Dentist appointment", "all_day": false,
-			"start_time": _local(now - 1200), "end_time": _local(now + 2400), "location": "Main Street 12"}},
+			"start_time": _local(now - 1200), "end_time": _local(now + 2400), "location": "Main Street 12",
+			"_events": [
+				{"summary": "Bin day", "start": _local(now).substr(0, 10), "end": _local(now + 86400).substr(0, 10)},
+				{"summary": "Dentist appointment", "start": _iso(now - 1200), "end": _iso(now + 2400), "location": "Main Street 12"},
+				{"summary": "Dinner with Bob", "start": _iso(now + 5 * 3600), "end": _iso(now + 7 * 3600)},
+				{"summary": "Car service", "start": _iso(now + 30 * 3600), "end": _iso(now + 32 * 3600), "location": "Garage Weber"},
+			]}},
 		"calendar.holidays": {"state": "off", "attributes": {
 			"friendly_name": "Holidays", "message": "Christmas Eve", "all_day": true,
 			"start_time": "2026-12-24 00:00:00", "end_time": "2026-12-25 00:00:00"}},
@@ -298,7 +336,7 @@ func _local(unix: float) -> String:
 func _weather(state: String, temperature: float, humidity: int) -> Dictionary:
 	return {"state": state, "attributes": {
 		"friendly_name": "Weather " + state, "temperature": temperature, "temperature_unit": "°C",
-		"humidity": humidity, "pressure": 1013, "wind_speed": 12.0}}
+		"humidity": humidity, "pressure": 1013, "wind_speed": 12.0, "apparent_temperature": temperature - 1.2}}
 
 const WEATHER_STATES = ["clear-night", "cloudy", "fog", "hail", "lightning", "lightning-rainy", "partlycloudy",
 	"pouring", "rainy", "snowy", "snowy-rainy", "sunny", "windy", "windy-variant", "exceptional"]
@@ -338,17 +376,20 @@ func _build_gallery():
 	_entity_cell("Light", [["RGB + effects", "light.rgb"], ["Dimmable", "light.dimmable"],
 		["On/off (off)", "light.onoff"], ["Settings open", "light.settings", true]])
 	_entity_cell("Switch", [["On", "switch.on"], ["Off", "switch.off"], ["Unavailable", "switch.unavailable"]])
-	_entity_cell("Sensor", [["Numeric", "sensor.temperature"], ["Text", "sensor.text"], ["Unavailable", "sensor.unavailable"]])
-	_entity_cell("Binary sensor", [["On", "binary_sensor.on"], ["Off", "binary_sensor.off"], ["Unavailable", "binary_sensor.unavailable"]])
+	_entity_cell("Sensor", [["Numeric", "sensor.temperature"], ["Humidity", "sensor.humidity"], ["Text", "sensor.text"], ["Unavailable", "sensor.unavailable"]])
+	_entity_cell("Binary sensor", [["Door open", "binary_sensor.on"], ["Motion clear", "binary_sensor.off"], ["Leak", "binary_sensor.leak"], ["Unavailable", "binary_sensor.unavailable"]])
 	_entity_cell("Media player", [["Playing", "media_player.playing"], ["Paused", "media_player.paused"],
 		["Off", "media_player.off"], ["Settings open", "media_player.settings", true]])
-	_entity_cell("Camera", [["No picture", "camera.idle"], ["Unavailable", "camera.unavailable"], ["Settings open", "camera.settings", true]])
+	_entity_cell("Camera", [["Picture", "camera.garden"], ["Live", "camera.garden", false, null, {"cam_active": true}], ["No picture", "camera.idle"],
+		["Unavailable", "camera.unavailable"], ["Settings open", "camera.settings", true]])
+	_entity_cell("Big camera", [["Bigger", "camera.garden", false, null, {"big": true}]])
 	_entity_cell("Button", [["Text", "button.text"], ["Icon", "button.icon"]])
 	_entity_cell("Number", [["0–100 %", "number.percent"], ["15–30 °C, step 0.5", "number.float"]])
 	_entity_cell("Timer", [["Idle", "timer.idle"], ["Active", "timer.active"], ["Paused", "timer.paused"]])
 	_entity_cell("Weather", [["Sunny", "weather.sunny"], ["Rainy", "weather.rainy"], ["Thunder", "weather.lightning"], ["Snowy", "weather.snowy"]])
-	_entity_cell("Line chart", [["History of sensor.temperature", "sensor.temperature", false, "line_chart"],
-		["Settings open", "sensor.temperature", true, "line_chart"]])
+	_entity_cell("Line chart", [["Last 24 h", "sensor.temperature", false, "line_chart"],
+		["Last 7 days", "sensor.humidity", false, "line_chart", {"duration": 7 * 24 * 3600}],
+		["Not a number", "sensor.text", false, "line_chart"]])
 
 	_entity_cell("Climate", [["Single setpoint", "climate.living_room"], ["Range", "climate.range"], ["Off", "climate.off"]])
 	_entity_cell("Lock", [["Locked", "lock.front_door"], ["Unlocked", "lock.garage"], ["Jammed", "lock.jammed"]])
@@ -362,16 +403,16 @@ func _build_gallery():
 		["Mountains (height map)", "device_tracker.hiker", false, null, {"map_3d": true}],
 		["Settings open", "device_tracker.work_phone", true, null, {"map_3d": true}]])
 	_map_overview_cell()
-	_entity_cell("Cover", [["Blinds at 60 %", "cover.living_room_blinds"], ["Curtains closed", "cover.curtains"],
+	_entity_cell("Cover", [["Blinds 60 % closed, tilt", "cover.living_room_blinds"], ["Curtains closed", "cover.curtains"],
 		["Garage (no position)", "cover.garage"], ["Unavailable", "cover.unavailable"]])
-	_entity_cell("Fan", [["Speed + presets + oscillate", "fan.ceiling"], ["Speed only (off)", "fan.desk"], ["On/off only", "fan.simple"]])
+	_entity_cell("Fan", [["Speed, presets, oscillate, direction", "fan.ceiling"], ["Speed only (off)", "fan.desk"], ["On/off only", "fan.simple"]])
 	_entity_cell("Vacuum", [["Docked, all features", "vacuum.robot"], ["Cleaning", "vacuum.cleaning"], ["Error", "vacuum.error"]])
 	_entity_cell("Alarm panel", [["Disarmed (code)", "alarm_control_panel.house"], ["Armed away", "alarm_control_panel.garage"],
 		["Triggered (code)", "alarm_control_panel.triggered"]])
 	_entity_cell("Humidifier", [["On with modes", "humidifier.bedroom"], ["Off, no modes", "humidifier.basement"]])
 	_entity_cell("Water heater", [["Operation modes", "water_heater.boiler"], ["No mode list", "water_heater.simple"]])
 	_entity_cell("Sun and zones", [["sun", "sun.sun"], ["zone", "zone.home"], ["Empty zone", "zone.work"]])
-	_entity_cell("Update", [["Available", "update.core"], ["Up to date", "update.firmware"]])
+	_entity_cell("Update", [["Available", "update.core"], ["Firmware", "update.coffee_firmware_new"], ["Installing", "update.installing"], ["Up to date", "update.firmware"]])
 	_entity_cell("Event", [["Doorbell", "event.doorbell"], ["Remote", "event.remote"], ["Never fired", "event.never"]])
 	_entity_cell("Image", [["Picture", "image.badge"], ["No picture", "image.missing"]])
 	_entity_cell("Air quality", [["Outside", "air_quality.outside"]])
@@ -380,15 +421,68 @@ func _build_gallery():
 	_entity_cell("Reused widgets", [["input_boolean", "input_boolean.guest_mode"], ["automation", "automation.night_lights"],
 		["input_number", "input_number.volume"], ["input_button", "input_button.doorbell"], ["scene", "scene.movie"],
 		["script", "script.good_night"], ["counter", "counter.coffees"]])
+	# preview_stage pins a card to one stage (0 orb, 1 shortcuts, 2 touch), see device_card.gd
+	var plug = {"title": "Coffee Machine", "icon": "power", "children": [
+		{"id": "switch.coffee_machine"}, {"id": "sensor.coffee_machine_power"}, {"id": "sensor.coffee_machine_energy"},
+		{"id": "switch.coffee_machine_child_lock", "category": "config"},
+		{"id": "sensor.coffee_machine_voltage", "category": "diagnostic"}, {"id": "update.coffee_machine_firmware", "category": "diagnostic"}]}
 	_entity_cell("Device card", [
-		["Grid of 4", "device_card.desk", false, null, {"title": "Desk", "icon": "lightbulb", "columns": 2, "children": [
-			{"id": "light.dimmable"}, {"id": "switch.on"}, {"id": "sensor.temperature"}, {"id": "button.text"}]}],
-		["Collapsed", "device_card.desk_collapsed", false, null, {"title": "Desk", "icon": "lightbulb", "columns": 2, "collapsed": true, "children": [
-			{"id": "light.dimmable"}, {"id": "switch.on"}, {"id": "sensor.temperature"}]}],
-		["Mixed sizes + chart", "device_card.living_room", false, null, {"title": "Living room speaker with a long name", "icon": "play_circle", "columns": 2, "children": [
+		["Plug: far (orb)", "device_card.plug_orb", false, null, plug.merged({"preview_stage": 0})],
+		["Plug: pointed at (shortcuts)", "device_card.plug_shortcuts", false, null, plug.merged({"preview_stage": 1})],
+		["Plug: within reach (touch)", "device_card.plug_touch", false, null, plug.merged({"preview_stage": 2})],
+		["Desk: light main", "device_card.desk", false, null, {"title": "Desk", "icon": "lightbulb", "preview_stage": 2, "children": [
+			{"id": "light.dimmable"}, {"id": "switch.on"}, {"id": "sensor.temperature"}, {"id": "button.text"}, {"id": "binary_sensor.on"}]}],
+		["Desk: shortcuts", "device_card.desk_shortcuts", false, null, {"title": "Desk", "icon": "lightbulb", "preview_stage": 1, "children": [
+			{"id": "light.dimmable"}, {"id": "switch.on"}, {"id": "sensor.temperature"}, {"id": "button.text"}, {"id": "binary_sensor.on"}]}],
+		["Living room: knobs from afar", "device_card.lounge_shortcuts", false, null, {"title": "Living room", "icon": "weekend", "preview_stage": 1, "children": [
+			{"id": "media_player.playing"}, {"id": "fan.ceiling"}, {"id": "climate.living_room"}, {"id": "cover.living_room_blinds"}, {"id": "switch.on"}]}],
+		["Speaker, long name", "device_card.living_room", false, null, {"title": "Living room speaker with a long name", "icon": "play_circle", "preview_stage": 2, "children": [
 			{"id": "media_player.playing"}, {"id": "sensor.temperature", "interface": "line_chart", "options": {"duration": 3600}}, {"id": "lock.front_door"}]}],
-		["Unsupported child", "device_card.partial", false, null, {"title": "Partial", "children": [
+		["Unsupported child", "device_card.partial", false, null, {"title": "Partial", "preview_stage": 2, "children": [
 			{"id": "foo.unsupported"}, {"id": "switch.off"}]}],
+	])
+	# One far-away orb per look: lit in the device's colour, hollow, dashed, pulsing red,
+	# a ring running down, a turning fan
+	var orbs = []
+	for entry in [["Light, coloured", "light.rgb", "lightbulb"], ["Switch off", "switch.off", "power"],
+			["Unavailable", "switch.unavailable", "power"], ["Lock unlocked", "lock.garage", "lock"],
+			["Lock locked", "lock.front_door", "lock"], ["Heating", "climate.living_room", "thermostat"],
+			["Timer running", "timer.active", "timer"], ["Playing", "media_player.playing", "play_circle"],
+			["Fan turning", "fan.ceiling", "mode_fan"], ["Vacuum error", "vacuum.error", "cleaning_services"]]:
+		orbs.append([entry[0], "device_card.orb_" + entry[1].replace(".", "_"), false, null,
+			{"title": entry[0], "icon": entry[2], "preview_stage": 0, "children": [{"id": entry[1]}]}])
+	_entity_cell("Orb states", orbs)
+	# Readings from afar: the value at a glance, the trend or the outlook when pointed at
+	var climate_sensor = {"title": "Bathroom", "icon": "thermostat", "children": [{"id": "sensor.temperature"}, {"id": "sensor.humidity"}]}
+	var weather = {"title": "Weather", "icon": "partly_cloudy_day", "children": [{"id": "weather.sunny"}]}
+	var garden = {"title": "Garden", "icon": "photo_camera", "children": [{"id": "camera.garden"}, {"id": "binary_sensor.garden_motion"}, {"id": "light.dimmable"}]}
+	_entity_cell("People and cameras from afar", [
+		["Alice: far", "device_card.alice_orb", false, null, {"title": "Alice", "icon": "person", "preview_stage": 0, "children": [{"id": "person.alice"}]}],
+		["Alice: pointed at", "device_card.alice_shortcuts", false, null, {"title": "Alice", "icon": "person", "preview_stage": 1, "children": [{"id": "person.alice"}]}],
+		["Bob away: far", "device_card.bob_orb", false, null, {"title": "Bob", "icon": "person", "preview_stage": 0, "children": [{"id": "person.bob"}]}],
+		["Phone at work: far", "device_card.phone_orb", false, null, {"title": "Work phone", "icon": "location_on", "preview_stage": 0, "children": [{"id": "device_tracker.work_phone"}]}],
+		["Garden camera: far", "device_card.garden_orb", false, null, garden.merged({"preview_stage": 0})],
+		["Garden camera: pointed at", "device_card.garden_shortcuts", false, null, garden.merged({"preview_stage": 1})],
+	])
+	var coffee = {"title": "Coffee Machine", "icon": "coffee", "children": [{"id": "switch.coffee_machine"}, {"id": "sensor.coffee_machine_power"},
+		{"id": "update.coffee_firmware_new", "category": "diagnostic"}]}
+	_entity_cell("Updates, events and lists from afar", [
+		["Update waiting: far", "device_card.coffee_orb", false, null, coffee.merged({"preview_stage": 0})],
+		["Update waiting: pointed at", "device_card.coffee_shortcuts", false, null, coffee.merged({"preview_stage": 1})],
+		["Doorbell: far", "device_card.bell_orb", false, null, {"title": "Doorbell", "icon": "notifications", "preview_stage": 0, "children": [{"id": "event.doorbell"}]}],
+		["Doorbell: pointed at", "device_card.bell_shortcuts", false, null, {"title": "Doorbell", "icon": "notifications", "preview_stage": 1, "children": [{"id": "event.doorbell"}]}],
+		["Calendar: far", "device_card.family_orb", false, null, {"title": "Family", "icon": "calendar_month", "preview_stage": 0, "children": [{"id": "calendar.family"}]}],
+		["Calendar: pointed at", "device_card.family_shortcuts", false, null, {"title": "Family", "icon": "calendar_month", "preview_stage": 1, "children": [{"id": "calendar.family"}]}],
+		["List: far", "device_card.shopping_orb", false, null, {"title": "Shopping", "icon": "checklist", "preview_stage": 0, "children": [{"id": "todo.shopping"}]}],
+		["List: pointed at", "device_card.shopping_shortcuts", false, null, {"title": "Shopping", "icon": "checklist", "preview_stage": 1, "children": [{"id": "todo.shopping"}]}],
+	])
+	_entity_cell("Sensors from afar", [
+		["Climate sensor: far", "device_card.climate_orb", false, null, climate_sensor.merged({"preview_stage": 0})],
+		["Climate sensor: pointed at", "device_card.climate_shortcuts", false, null, climate_sensor.merged({"preview_stage": 1})],
+		["Weather: far", "device_card.weather_orb", false, null, weather.merged({"preview_stage": 0})],
+		["Weather: pointed at", "device_card.weather_shortcuts", false, null, weather.merged({"preview_stage": 1})],
+		["Air: far", "device_card.air_orb", false, null, {"title": "Outside air", "icon": "air", "preview_stage": 0, "children": [{"id": "air_quality.outside"}]}],
+		["Door: far", "device_card.door_orb", false, null, {"title": "Front door", "icon": "door_front", "preview_stage": 0, "children": [{"id": "binary_sensor.on"}]}],
 	])
 
 	if _args.has("edge-cases"):

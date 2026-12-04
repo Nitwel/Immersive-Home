@@ -29,7 +29,11 @@ func _init(initial_states: Dictionary = {}):
 		entities[id] = _normalize(initial_states[id])
 
 func _normalize(state: Dictionary) -> Dictionary:
-	return {"state": str(state.get("state", "unknown")), "attributes": state.get("attributes", {}).duplicate(true)}
+	# Like Home Assistant: when the state last changed (unix). Fixtures can set it; an hour
+	# ago otherwise.
+	var changed = state.get("last_changed", Time.get_unix_time_from_system() - 3600.0)
+	return {"state": str(state.get("state", "unknown")), "attributes": state.get("attributes", {}).duplicate(true),
+		"last_changed": changed}
 
 # ---------------------------------------------------------------------------
 # Adapter interface used by HomeApi
@@ -77,7 +81,15 @@ func set_state(entity: String, state: Variant, attributes: Dictionary = {}):
 			_simulate_light(current, state, attributes)
 		"media_player":
 			_simulate_media_player(current, state, attributes)
-		"button", "input_button", "scene", "script":
+		"script":
+			_simulate_script(entity, current, state)
+		"counter":
+			var counter_step = int(attrs.get("step", 1))
+			match state:
+				"increment": current.state = str(int(current.state) + counter_step)
+				"decrement": current.state = str(int(current.state) - counter_step)
+				"reset": current.state = str(attrs.get("initial", 0))
+		"button", "input_button", "scene":
 			current.state = Time.get_datetime_string_from_system(true) + "+00:00"
 		"number", "input_number", "text", "input_text", "date", "time", "datetime":
 			current.state = str(state)
@@ -85,7 +97,7 @@ func set_state(entity: String, state: Variant, attributes: Dictionary = {}):
 			if str(state) in attrs.get("options", []):
 				current.state = str(state)
 		"timer":
-			_simulate_timer(current, state)
+			_simulate_timer(current, state, attributes)
 		"climate":
 			_simulate_climate(current, state, attributes)
 		"lock":
@@ -104,6 +116,8 @@ func set_state(entity: String, state: Variant, attributes: Dictionary = {}):
 			_simulate_water_heater(current, state, attributes)
 		"update":
 			_simulate_update(entity, current, state)
+		"todo":
+			_simulate_todo(current, state, attributes)
 		_:
 			return null
 
@@ -155,10 +169,102 @@ func get_state_history(entity_ids: Array, start: String, _end = null) -> Diction
 				entry_attrs.latitude = p.x
 				entry_attrs.longitude = p.y
 				entries.append({"state": current.state, "attributes": entry_attrs, "time": from + t * (now - from)})
+		elif id.begins_with("binary_sensor."):
+			entries = _binary_history(id, current, from)
+		elif attrs.has("_history"):
+			# Earlier events of an event entity: [[event_type, seconds ago], ...]
+			for past in attrs._history:
+				var fired = now - float(past[1])
+				if fired >= from:
+					var past_attrs = attrs.duplicate()
+					past_attrs.event_type = past[0]
+					entries.append({"state": Time.get_datetime_string_from_unix_time(int(fired)) + "+00:00", "attributes": past_attrs, "time": fired})
+			entries.sort_custom(func(a, b): return a.time < b.time)
+			entries.append({"state": current.state, "attributes": attrs.duplicate(), "time": now})
 		else:
 			entries.append({"state": current.state, "attributes": attrs.duplicate(), "time": now})
 		history[id] = entries
 	return history
+## Made-up on/off history of a binary sensor since [param from]: short spells of on
+## (a door opened, motion) between longer ones of off, ending in its current state.
+func _binary_history(id: String, current: Dictionary, from: float) -> Array:
+	var rng = RandomNumberGenerator.new()
+	rng.seed = hash(id)
+	var motion = current.attributes.get("device_class") in ["motion", "occupancy", "presence"]
+	var t: float = current.get("last_changed", Time.get_unix_time_from_system() - 3600.0)
+	var state: String = current.state
+	var entries = [{"state": state, "attributes": current.attributes.duplicate(), "time": t}]
+	while t > from:
+		state = "off" if state == "on" else "on"
+		var minutes = rng.randf_range(2, 12) if state == "on" else rng.randf_range(15, 70 if motion else 160)
+		t -= minutes * 60.0
+		entries.push_front({"state": state, "attributes": current.attributes.duplicate(), "time": maxf(t, from)})
+	return entries
+
+## Made-up forecast around the current weather: the hours ahead turn to rain for a
+## while, the days ahead vary. The same for an entity every time.
+func get_forecast(entity_id: String, type: String) -> Array:
+	var current = entities.get(entity_id)
+	if current == null or not entity_id.begins_with("weather.") or current.state in ["unknown", "unavailable"]:
+		return []
+	var rng = RandomNumberGenerator.new()
+	rng.seed = hash(entity_id)
+	var base = float(current.attributes.get("temperature", 15.0))
+	var now = Time.get_unix_time_from_system()
+	var forecast = []
+	if type == "hourly":
+		var rain_from = rng.randi_range(2, 6)
+		var hour = ceilf(now / 3600.0) * 3600.0
+		for i in 24:
+			var condition = current.state
+			if i >= rain_from and i < rain_from + 3 and current.state not in ["snowy", "lightning-rainy"]:
+				condition = "rainy"
+			elif i >= rain_from + 3:
+				condition = "cloudy"
+			forecast.append({"datetime": Time.get_datetime_string_from_unix_time(int(hour + i * 3600)) + "+00:00",
+				"condition": condition, "temperature": snappedf(base + 1.5 * sin(i / 4.0) - i * 0.25, 0.1),
+				"precipitation_probability": 70 if condition == "rainy" else 5})
+	else:
+		var offset = int(Time.get_time_zone_from_system().bias) * 60
+		var midnight = floorf((now + offset) / 86400.0) * 86400.0 - offset
+		for i in 5:
+			var high = snappedf(base + (rng.randf_range(-3, 3) if i > 0 else 1.0), 0.1)
+			forecast.append({"datetime": Time.get_datetime_string_from_unix_time(int(midnight + i * 86400)) + "+00:00",
+				"condition": current.state if i == 0 else ["sunny", "partlycloudy", "rainy", "cloudy"][rng.randi_range(0, 3)],
+				"temperature": high, "templow": snappedf(high - rng.randf_range(5, 9), 0.1)})
+	return forecast
+
+## Adds an item or ticks it off (or on again), counting the open ones like Home Assistant.
+func _simulate_todo(current: Dictionary, state, service_data: Dictionary):
+	var items: Array = current.attributes.get("_items", [])
+	match state:
+		"add":
+			items.append({"uid": str(Time.get_ticks_usec()), "summary": str(service_data.get("item", "")), "status": "needs_action"})
+		"update":
+			for item in items:
+				if item.uid == str(service_data.get("item")) or item.summary == str(service_data.get("item")):
+					item.status = str(service_data.get("status", item.status))
+	current.attributes["_items"] = items
+	current.state = str(items.filter(func(item): return item.status != "completed").size())
+
+## A calendar's events are kept in its "_events" attribute: [{summary, start, end}].
+## Without them, the one event Home Assistant puts in the attributes.
+func get_calendar_events(entity_id: String, start: String, end: String) -> Array:
+	var current = entities.get(entity_id)
+	if current == null:
+		return []
+	var attrs = current.attributes
+	var events = attrs.get("_events", [])
+	if events.is_empty() and attrs.get("message") != null:
+		events = [{"summary": attrs.message, "start": attrs.get("start_time"), "end": attrs.get("end_time"), "location": attrs.get("location", "")}]
+	var from = _parse_iso(start)
+	var to = _parse_iso(end)
+	return events.filter(func(event): return _parse_iso(str(event.end)) > from and _parse_iso(str(event.start)) < to).duplicate(true)
+
+static func _parse_iso(text: String) -> int:
+	const UI = preload ("res://content/entities/entity_ui.gd")
+	return UI.parse_timestamp(text)
+
 ## To-do items are kept in the entity's "_items" attribute.
 func get_todo_items(entity_id: String):
 	var state = entities.get(entity_id)
@@ -175,12 +281,13 @@ func get_history(entity_id, start, interval, _end = null):
 	var base = float(state.state) if state.state.is_valid_float() else 20.0
 	var from = Time.get_unix_time_from_datetime_string(str(start).trim_suffix(".000Z"))
 	var now = Time.get_unix_time_from_system()
-	var step = 3600.0 if interval == "hour" else 300.0
+	var step = {"hour": 3600.0, "day": 86400.0}.get(interval, 300.0)
 
 	var data = []
 	var t = from
 	while t < now:
-		var mean = base + sin(t / 3600.0 / 3.0) * 2.0 + sin(t / 3600.0 / 11.0) * 1.0
+		# Ends at the current value
+		var mean = base + (sin(t / 3600.0 / 3.0) - sin(now / 3600.0 / 3.0)) * 2.0 + (sin(t / 3600.0 / 11.0) - sin(now / 3600.0 / 11.0)) * 1.0
 		data.append({"start": t * 1000.0, "end": (t + step) * 1000.0, "mean": mean})
 		t += step
 
@@ -197,9 +304,13 @@ func get_history(entity_id, start, interval, _end = null):
 
 ## Replaces the state of [param entity] like a Home Assistant state_changed event would.
 func update_entity(entity: String, state: Variant, attributes: Dictionary = {}, merge := true):
+	var now = Time.get_unix_time_from_system()
 	if not entities.has(entity) or not merge:
-		entities[entity] = {"state": str(state), "attributes": attributes.duplicate(true)}
+		var changed = now if not entities.has(entity) or entities[entity].state != str(state) else entities[entity].get("last_changed", now)
+		entities[entity] = {"state": str(state), "attributes": attributes.duplicate(true), "last_changed": changed}
 	else:
+		if entities[entity].state != str(state) or not entities[entity].has("last_changed"):
+			entities[entity].last_changed = now
 		entities[entity].state = str(state)
 		if attributes != entities[entity].attributes:
 			entities[entity].attributes.merge(attributes.duplicate(true), true)
@@ -246,8 +357,25 @@ func _simulate_media_player(current: Dictionary, state, service_data: Dictionary
 				attrs["media_title"] = tracks[index][0]
 				attrs["media_artist"] = tracks[index][1]
 
-func _simulate_timer(current: Dictionary, state):
+## A script runs for a few seconds, then is off again.
+func _simulate_script(entity: String, current: Dictionary, state):
+	if state == "off":
+		current.state = "off"
+	elif state == "pressed":
+		current.state = "on"
+		current.attributes["last_triggered"] = Time.get_datetime_string_from_system(true) + "+00:00"
+		get_tree().create_timer(3.0).timeout.connect(func():
+			if entities.has(entity) and entities[entity].state == "on":
+				update_entity(entity, "off")
+		)
+
+func _simulate_timer(current: Dictionary, state, service_data: Dictionary = {}):
 	var attrs: Dictionary = current.attributes
+	# Like Home Assistant, a start with a duration runs for it until the timer is idle again
+	if not attrs.has("_configured"):
+		attrs["_configured"] = attrs.get("duration", "00:05:00")
+	if state == "start" and service_data.has("duration") and current.state == "idle":
+		attrs["duration"] = service_data["duration"]
 	var duration = _parse_duration(attrs.get("duration", "00:05:00"))
 	var now = Time.get_unix_time_from_system()
 
@@ -262,8 +390,15 @@ func _simulate_timer(current: Dictionary, state):
 				attrs["remaining"] = _format_duration(left)
 			attrs["finishes_at"] = null
 			current.state = "paused"
+		"change":
+			# Like Home Assistant: only a running timer, and never past its duration
+			if current.state == "active" and attrs.get("finishes_at") != null:
+				var ends = Time.get_unix_time_from_datetime_string(attrs["finishes_at"]) + _parse_duration(service_data.get("duration", "0:00:00"))
+				ends = mini(ends, int(now + duration))
+				attrs["finishes_at"] = Time.get_datetime_string_from_unix_time(ends) + "+00:00"
 		"cancel":
 			attrs["finishes_at"] = null
+			attrs["duration"] = attrs["_configured"]
 			attrs["remaining"] = attrs.get("duration")
 			current.state = "idle"
 
@@ -278,6 +413,9 @@ func _simulate_climate(current: Dictionary, state, service_data: Dictionary):
 			var mode = service_data.get("hvac_mode")
 			if mode in attrs.get("hvac_modes", []):
 				current.state = mode
+		"fan_mode":
+			if service_data.get("fan_mode") in attrs.get("fan_modes", []):
+				attrs["fan_mode"] = service_data["fan_mode"]
 	var actions = {"off": "off", "heat": "heating", "cool": "cooling", "dry": "drying", "fan_only": "fan"}
 	attrs["hvac_action"] = actions.get(current.state, "idle")
 
@@ -298,6 +436,9 @@ var _cover_moves := {}
 ## current_position switch after a second.
 func _simulate_cover(entity: String, current: Dictionary, state, service_data: Dictionary):
 	var attrs: Dictionary = current.attributes
+	if state == "tilt_position":
+		attrs["current_tilt_position"] = clampi(int(service_data.get("tilt_position", 0)), 0, 100)
+		return
 	var move_id = _cover_moves.get(entity, 0) + 1
 	_cover_moves[entity] = move_id
 
@@ -359,6 +500,9 @@ func _simulate_fan(current: Dictionary, state, service_data: Dictionary):
 				current.state = "on"
 		"oscillate":
 			attrs["oscillating"] = service_data.get("oscillating", false)
+		"direction":
+			if service_data.get("direction") in ["forward", "reverse"]:
+				attrs["direction"] = service_data["direction"]
 
 func _simulate_vacuum(entity: String, current: Dictionary, state, service_data: Dictionary):
 	var attrs: Dictionary = current.attributes

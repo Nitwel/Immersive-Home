@@ -43,7 +43,8 @@ func _init(_url: String="", _token: String=""):
 	devices = _devices()
 
 	for id in entities:
-		if id.begins_with("sensor.") and entities[id].state.is_valid_float():
+		if id.begins_with("sensor.") and entities[id].state.is_valid_float() \
+				and entities[id].attributes.get("device_class") in ["temperature", "humidity"]:
 			_baselines[id] = float(entities[id].state)
 
 func _ready():
@@ -215,6 +216,14 @@ func _states() -> Dictionary:
 		"light.kitchen_spots": {"state": "off", "attributes": {
 			"friendly_name": "Kitchen Spots", "supported_color_modes": ["brightness"]}},
 		"switch.coffee_machine": {"state": "off", "attributes": {"friendly_name": "Coffee Machine"}},
+		# The smart plug's other entities, so the device card has something to fold away
+		"sensor.coffee_machine_power": _sensor("Coffee Machine Power", "0", "W", "power"),
+		"sensor.coffee_machine_energy": {"state": "0.84", "attributes": {"friendly_name": "Coffee Machine Energy",
+			"unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total_increasing"}},
+		"switch.coffee_machine_child_lock": {"state": "off", "attributes": {"friendly_name": "Coffee Machine Child Lock"}},
+		"sensor.coffee_machine_voltage": _sensor("Coffee Machine Voltage", "231", "V", "voltage"),
+		"update.coffee_machine_firmware": {"state": "off", "attributes": {"friendly_name": "Coffee Machine Firmware",
+			"installed_version": "1.4.2", "latest_version": "1.4.2"}},
 		"timer.oven": {"state": "idle", "attributes": {"friendly_name": "Oven", "duration": "0:20:00", "remaining": "0:20:00"}},
 		"sensor.kitchen_temperature": _sensor("Kitchen Temperature", "22.6", "°C", "temperature"),
 		"sensor.kitchen_humidity": _sensor("Kitchen Humidity", "53", "%", "humidity"),
@@ -300,7 +309,8 @@ func _devices() -> Array:
 		_device("front_door_lock", "Front Door Lock", "Living Room", "Smart lock", ["lock.front_door", "event.front_doorbell"]),
 		_device("robot_vacuum", "Robot Vacuum", "Living Room", "Robot vacuum", ["vacuum.robot_vacuum"]),
 		_device("kitchen_spots", "Kitchen Spots", "Kitchen", "Dimmable spots", ["light.kitchen_spots"]),
-		_device("coffee_machine", "Coffee Machine", "Kitchen", "Smart plug", ["switch.coffee_machine"]),
+		_device("coffee_machine", "Coffee Machine", "Kitchen", "Smart plug", ["switch.coffee_machine", "sensor.coffee_machine_power",
+			"sensor.coffee_machine_energy", "switch.coffee_machine_child_lock", "sensor.coffee_machine_voltage", "update.coffee_machine_firmware"]),
 		_device("kitchen_climate_sensor", "Kitchen Climate Sensor", "Kitchen", "Temperature & humidity sensor", ["sensor.kitchen_temperature", "sensor.kitchen_humidity"]),
 		_device("dishwasher", "Dishwasher", "Kitchen", "Dishwasher", ["sensor.dishwasher_status"]),
 		_device("kitchen_window", "Kitchen Window Sensor", "Kitchen", "Contact sensor", ["binary_sensor.kitchen_window"]),
@@ -345,8 +355,27 @@ func _device(id: String, name: String, area, model: String, entity_ids: Array) -
 		"area": area,
 		"manufacturer": "Demo",
 		"model": model,
-		"entities": entity_ids.map(func(entity_id): return {"id": entity_id, "name": entities[entity_id].attributes.get("friendly_name", entity_id)}),
+		"entities": entity_ids.map(func(entity_id):
+			var entity = {"id": entity_id, "name": entities[entity_id].attributes.get("friendly_name", entity_id)}
+			if CATEGORIES.has(entity_id):
+				entity["category"] = CATEGORIES[entity_id]
+			return entity),
 	}
+
+## Entity categories, as the Home Assistant adapter reads them from the entity registry.
+const CATEGORIES = {
+	"switch.coffee_machine_child_lock": "config",
+	"sensor.coffee_machine_voltage": "diagnostic",
+	"update.coffee_machine_firmware": "diagnostic",
+	"update.home_assistant_core": "diagnostic",
+}
+
+## The plug measures what the coffee machine draws.
+func set_state(entity: String, state: Variant, attributes: Dictionary={}):
+	var result = super(entity, state, attributes)
+	if entity == "switch.coffee_machine":
+		update_entity("sensor.coffee_machine_power", "1240" if entities[entity].state == "on" else "0")
+	return result
 
 static func _sensor(name: String, value: String, unit: String, device_class: String) -> Dictionary:
 	return {"state": value, "attributes": {"friendly_name": name, "unit_of_measurement": unit,

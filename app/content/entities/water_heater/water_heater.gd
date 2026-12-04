@@ -24,7 +24,7 @@ func _read_target(attributes: Dictionary):
 func _details(state: String, attributes: Dictionary) -> Array:
 	var details = []
 	if attributes.get("current_temperature") != null:
-		details.append("Now %s°" % _format(float(attributes["current_temperature"])))
+		details.append("now %s°" % _format(float(attributes["current_temperature"])))
 	if attributes.get("away_mode") == "on":
 		details.append("Away")
 	elif attributes.get("operation_list") == null and state != "":

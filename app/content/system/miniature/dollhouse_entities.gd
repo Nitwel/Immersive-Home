@@ -114,7 +114,8 @@ static func placements(entities: Array) -> Array:
 			position += Basis.from_euler(rotation) * Vector3(float(offset[0]), float(offset[1]), float(offset[2]))
 
 		for child in options.get("children", []):
-			if child is Dictionary and child.has("id"):
+			# Diagnostics (firmware, signal strength, ...) would only crowd the miniature
+			if child is Dictionary and child.has("id") and child.get("category") != "diagnostic":
 				result.append({"id": str(child.id), "position": position, "card": id})
 	return result
 

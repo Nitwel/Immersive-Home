@@ -6,14 +6,14 @@
 [ext_resource type="PackedScene" uid="uid://dd71loi64gnmp" path="res://content/ui/menu/room/views/overview.tscn" id="6_206ad"]
 [ext_resource type="Script" path="res://content/ui/components/tabs/tabs_content.gd" id="6_ba00g"]
 [ext_resource type="PackedScene" uid="uid://bpta22fahai46" path="res://content/ui/menu/room/views/rooms.tscn" id="7_2f8e0"]
-[ext_resource type="Shader" path="res://content/ui/components/panel/glass.gdshader" id="7_bxp1w"]
+[ext_resource type="Shader" path="res://content/ui/components/panel/backdrop.gdshader" id="7_bxp1w"]
 [ext_resource type="PackedScene" uid="uid://biwinf4360f10" path="res://content/ui/menu/room/views/doors.tscn" id="7_fl4l8"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_2asng"]
 render_priority = -3
 shader = ExtResource("7_bxp1w")
-shader_parameter/color = Color(1, 1, 1, 0.3)
-shader_parameter/border_color = Color(1, 1, 1, 1)
+shader_parameter/color = Color(0.11, 0.118, 0.145, 0.96)
+shader_parameter/border_color = Color(1, 1, 1, 0.1)
 shader_parameter/edge_color = Color(0, 0, 0, 1)
 shader_parameter/border_size = 0.00075
 shader_parameter/border_fade_in = 0.00375

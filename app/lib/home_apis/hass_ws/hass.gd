@@ -59,7 +59,9 @@ func start_subscriptions():
 			for entity in packet.event.a.keys():
 				entities[entity]={
 					"state": packet.event.a[entity]["s"],
-					"attributes": packet.event.a[entity]["a"]
+					"attributes": packet.event.a[entity]["a"],
+					# Unix time of the last state change, e.g. for "open for 12 min"
+					"last_changed": packet.event.a[entity].get("lc", packet.event.a[entity].get("lu", 0.0))
 				}
 				entitiy_callbacks.call_key(entity, [entities[entity]])
 			on_connect.emit()
@@ -70,6 +72,8 @@ func start_subscriptions():
 					continue
 
 				if packet.event.c[entity].has("+"):
+					if packet.event.c[entity]["+"].has("lc"):
+						entities[entity]["last_changed"]=packet.event.c[entity]["+"]["lc"]
 					if packet.event.c[entity]["+"].has("s"):
 						entities[entity]["state"]=packet.event.c[entity]["+"]["s"]
 					if packet.event.c[entity]["+"].has("a"):
@@ -120,7 +124,37 @@ func get_devices():
 	if !event.has("result"):
 		return _devices_error(str(event.get("error", event)))
 
-	return event.result
+	var devices = event.result
+	var categories = await _get_entity_categories()
+	if devices is Array:
+		for device in devices:
+			for entity in device.get("entities", []):
+				if categories.has(entity["id"]):
+					entity["category"] = categories[entity["id"]]
+
+	return devices
+
+## The entity category ("config" or "diagnostic") of each entity that has one, from the
+## entity registry. Templates can't read it. Empty if Home Assistant doesn't answer.
+func _get_entity_categories() -> Dictionary:
+	var response = await connection.send_request_packet({"type": "config/entity_registry/list_for_display"})
+	if response.status != Promise.Status.RESOLVED||response.payload.get("success") != true:
+		push_warning("Could not load the entity categories from Home Assistant")
+		return {}
+
+	var result = response.payload.get("result")
+	if not result is Dictionary:
+		return {}
+
+	# Compressed format: ei = entity id, ec = index into entity_categories
+	var names: Dictionary = result.get("entity_categories", {})
+	var categories = {}
+	for entry in result.get("entities", []):
+		if entry is Dictionary&&entry.has("ei")&&entry.get("ec") != null:
+			var key = str(int(entry["ec"]))
+			if names.has(key):
+				categories[entry["ei"]] = names[key]
+	return categories
 
 func _devices_error(reason: String) -> Array:
 	push_error("Could not load the devices from Home Assistant: %s" % reason)
@@ -157,13 +191,15 @@ const SERVICES = {
 	"button": {"pressed": "press"},
 	"input_button": {"pressed": "press"},
 	"scene": {"pressed": "turn_on"},
-	"script": {"pressed": "turn_on"},
-	"timer": {"start": "start", "cancel": "cancel", "pause": "pause"},
-	"climate": {"temperature": "set_temperature", "hvac_mode": "set_hvac_mode"},
+	"script": {"pressed": "turn_on", "off": "turn_off"},
+	"counter": {"increment": "increment", "decrement": "decrement", "reset": "reset"},
+	"timer": {"start": "start", "cancel": "cancel", "pause": "pause", "change": "change"},
+	"climate": {"temperature": "set_temperature", "hvac_mode": "set_hvac_mode", "fan_mode": "set_fan_mode"},
 	"lock": {"lock": "lock", "unlock": "unlock", "open": "open"},
-	"cover": {"open": "open_cover", "close": "close_cover", "stop": "stop_cover", "position": "set_cover_position"},
+	"cover": {"open": "open_cover", "close": "close_cover", "stop": "stop_cover", "position": "set_cover_position",
+		"tilt_position": "set_cover_tilt_position"},
 	"fan": {"on": "turn_on", "off": "turn_off", "percentage": "set_percentage", "preset_mode": "set_preset_mode",
-		"oscillate": "oscillate"},
+		"oscillate": "oscillate", "direction": "set_direction"},
 	"vacuum": {"start": "start", "pause": "pause", "stop": "stop", "return_to_base": "return_to_base",
 		"locate": "locate", "clean_spot": "clean_spot", "fan_speed": "set_fan_speed"},
 	"alarm_control_panel": {"disarm": "alarm_disarm", "arm_home": "alarm_arm_home", "arm_away": "alarm_arm_away",
@@ -172,6 +208,9 @@ const SERVICES = {
 	"water_heater": {"on": "turn_on", "off": "turn_off", "temperature": "set_temperature",
 		"operation_mode": "set_operation_mode"},
 	"update": {"install": "install", "skip": "skip"},
+	"camera": {"snapshot": "snapshot"},
+	# item: the uid or summary of the item, status: needs_action / completed
+	"todo": {"add": "add_item", "update": "update_item"},
 }
 
 ## Domains whose widgets send the new value itself as the state. The value is passed
@@ -296,6 +335,47 @@ func get_history(entity_id, start, interval, end=null):
 
 func get_state_history(entity_ids: Array, start: String, end=null) -> Dictionary:
 	return await history_handler.get_state_history(entity_ids, start, end)
+
+## The forecast of a weather entity, [param type] "hourly" or "daily": [{datetime,
+## condition, temperature, templow?, precipitation_probability?}], or [] when it has none.
+func get_forecast(entity_id: String, type: String) -> Array:
+	var response = await connection.send_request_packet({
+		"type": "call_service",
+		"domain": "weather",
+		"service": "get_forecasts",
+		"service_data": {"type": type},
+		"target": {"entity_id": entity_id},
+		"return_response": true,
+	})
+	if response.status == Promise.Status.RESOLVED and response.payload.get("success") == true:
+		var result = response.payload.get("result")
+		var forecasts = result.get("response", {}) if result is Dictionary else {}
+		var forecast = forecasts.get(entity_id, {}).get("forecast") if forecasts is Dictionary else null
+		if forecast is Array:
+			return forecast
+	# Before Home Assistant 2024.3 the forecast was an attribute
+	var attributes = entities.get(entity_id, {}).get("attributes", {})
+	var old = attributes.get("forecast") if attributes is Dictionary else null
+	return old if old is Array else []
+
+## Events of a calendar between [param start] and [param end] (ISO times), oldest
+## first: [{summary, start, end, location?, description?}]. All-day events have dates
+## ("2026-12-24") as start and end.
+func get_calendar_events(entity_id: String, start: String, end: String) -> Array:
+	var response = await connection.send_request_packet({
+		"type": "call_service",
+		"domain": "calendar",
+		"service": "get_events",
+		"service_data": {"start_date_time": start, "end_date_time": end},
+		"target": {"entity_id": entity_id},
+		"return_response": true,
+	})
+	if response.status != Promise.Status.RESOLVED or response.payload.get("success") != true:
+		return []
+	var result = response.payload.get("result")
+	var calendars = result.get("response", {}) if result is Dictionary else {}
+	var events = calendars.get(entity_id, {}).get("events") if calendars is Dictionary else null
+	return events if events is Array else []
 
 ## Ids of all known entities in [param domains].
 func get_entity_ids(domains: Array) -> Array:

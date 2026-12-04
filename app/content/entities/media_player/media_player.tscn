@@ -1,11 +1,10 @@
-[gd_scene load_steps=9 format=3 uid="uid://dyktdg7ggiwl4"]
+[gd_scene load_steps=8 format=3 uid="uid://dyktdg7ggiwl4"]
 
 [ext_resource type="PackedScene" uid="uid://bsjqdvkt0u87c" path="res://content/ui/components/button/button.tscn" id="1_8opk3"]
 [ext_resource type="Script" path="res://content/entities/media_player/media_player.gd" id="1_ame17"]
 [ext_resource type="Script" path="res://content/functions/camera_follower.gd" id="3_24ewx"]
 [ext_resource type="Script" path="res://content/functions/movable.gd" id="3_bguto"]
-[ext_resource type="PackedScene" uid="uid://pk5k1q8bx0rj" path="res://content/ui/components/slider/slider.tscn" id="4_w73hw"]
-[ext_resource type="FontVariation" uid="uid://sshfnckriqxn" path="res://assets/icons/icons.tres" id="5_koe28"]
+[ext_resource type="PackedScene" path="res://content/ui/components/knob/knob.tscn" id="4_w73hw"]
 [ext_resource type="PackedScene" uid="uid://cm070pgl3s7gm" path="res://content/entities/media_player/settings.tscn" id="6_iuvm7"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_vi3eg"]
@@ -66,20 +65,12 @@ pixel_size = 0.001
 
 [node name="HTTPRequest" type="HTTPRequest" parent="PlayingInfo"]
 
-[node name="Slider" parent="." instance=ExtResource("4_w73hw")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.0562844, 0)
-max = 100.0
+[node name="Volume" parent="." instance=ExtResource("4_w73hw")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.072, 0)
+size = Vector3(0.055, 0.055, 0.018)
+accent = Color(0.71, 0.61, 1, 1)
 value = 30.0
-step = 1.0
-label_unit = "%"
-
-[node name="Label3D" type="Label3D" parent="Slider"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.088399, 0, 0.01)
-pixel_size = 0.001
-text = "volume_up"
-font = ExtResource("5_koe28")
-font_size = 18
-outline_size = 4
+acceleration = 2.0
 
 [node name="Settings" parent="." instance=ExtResource("6_iuvm7")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.27, 0, 0)

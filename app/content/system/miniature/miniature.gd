@@ -221,6 +221,11 @@ func get_sensor_data():
 			var sensor_pos = App.house.to_local(sensor.global_position)
 
 			data_list.append(Vector4(sensor_pos.x, sensor_pos.y, sensor_pos.z, float(data)))
+		elif entity.has_method("get_sensor_readings"):
+			# Device cards don't keep sensor widgets, they report their readings
+			for reading in entity.get_sensor_readings(heatmap_type_strings[heatmap_type.value]):
+				var reading_pos = App.house.to_local(reading.position)
+				data_list.append(Vector4(reading_pos.x, reading_pos.y, reading_pos.z, reading.value))
 
 	return data_list
 
@@ -231,6 +236,9 @@ func get_sensor_unit():
 			var sensor_unit = sensor.get_sensor_unit(heatmap_type_strings[heatmap_type.value])
 			if sensor_unit != null:
 				return sensor_unit
+		elif entity.has_method("get_sensor_readings"):
+			for reading in entity.get_sensor_readings(heatmap_type_strings[heatmap_type.value]):
+				return reading.unit
 
 	return ""
 

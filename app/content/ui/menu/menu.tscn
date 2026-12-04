@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" path="res://content/ui/menu/menu.gd" id="1_ng4u3"]
 [ext_resource type="Script" path="res://content/functions/movable.gd" id="2_8coxu"]
-[ext_resource type="Shader" path="res://content/ui/components/panel/glass.gdshader" id="3_htaoi"]
+[ext_resource type="Shader" path="res://content/ui/components/panel/backdrop.gdshader" id="3_htaoi"]
 [ext_resource type="Script" path="res://content/ui/components/tabs/tabs.gd" id="4_eavfx"]
 [ext_resource type="PackedScene" uid="uid://crrb0l3ekuotj" path="res://content/ui/menu/edit/edit_menu.tscn" id="4_r2raj"]
 [ext_resource type="PackedScene" uid="uid://bsjqdvkt0u87c" path="res://content/ui/components/button/button.tscn" id="5_w4i01"]
@@ -18,8 +18,8 @@ size = Vector3(0.51, 0.32, 0.0649795)
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_du6qr"]
 render_priority = 0
 shader = ExtResource("3_htaoi")
-shader_parameter/color = Color(1, 1, 1, 0.3)
-shader_parameter/border_color = Color(1, 1, 1, 1)
+shader_parameter/color = Color(0.11, 0.118, 0.145, 0.96)
+shader_parameter/border_color = Color(1, 1, 1, 0.1)
 shader_parameter/edge_color = Color(0, 0, 0, 1)
 shader_parameter/border_size = 0.00075
 shader_parameter/border_fade_in = 0.00375
@@ -27,6 +27,7 @@ shader_parameter/border_fade_out = 0.00075
 shader_parameter/corner_radius = 0.019
 shader_parameter/roughness = 0.3
 shader_parameter/grain_amount = 0.02
+shader_parameter/depth_offset = 0.008
 
 [sub_resource type="QuadMesh" id="QuadMesh_4bh1v"]
 lightmap_size_hint = Vector2i(4, 3)
@@ -35,8 +36,8 @@ size = Vector2(0.42, 0.32)
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_mhqg4"]
 render_priority = 0
 shader = ExtResource("3_htaoi")
-shader_parameter/color = Color(1, 1, 1, 0.3)
-shader_parameter/border_color = Color(1, 1, 1, 1)
+shader_parameter/color = Color(0.11, 0.118, 0.145, 0.96)
+shader_parameter/border_color = Color(1, 1, 1, 0.1)
 shader_parameter/edge_color = Color(0, 0, 0, 1)
 shader_parameter/border_size = 0.00075
 shader_parameter/border_fade_in = 0.00375

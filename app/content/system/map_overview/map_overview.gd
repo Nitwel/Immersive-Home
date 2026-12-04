@@ -313,7 +313,7 @@ func _build():
 
 	_plate.rotation.x = -PI / 2.0
 	add_child(_plate)
-	UI.glass(_plate, Vector2(PLATE, PLATE)).corner_radius = PLATE / 2.0 # a disc
+	UI.backdrop(_plate, Vector2(PLATE, PLATE)).corner_radius = PLATE / 2.0 # a disc
 
 	map = MapView.new()
 	map.size = MAP_SIZE
@@ -345,7 +345,7 @@ func _build():
 	_build_panel(_panel_content)
 
 func _build_panel(panel: Node3D):
-	UI.glass(panel, PANEL_SIZE)
+	UI.backdrop(panel, PANEL_SIZE)
 
 	var top = PANEL_SIZE.y / 2.0 - HEADER / 2.0
 	var left = -PANEL_SIZE.x / 2.0 + PAD

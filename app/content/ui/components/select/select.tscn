@@ -103,6 +103,8 @@ material_override = SubResource("ShaderMaterial_t7hp2")
 mesh = SubResource("QuadMesh_b0yu6")
 skeleton = NodePath("../..")
 size = Vector2(0.02, 0.01)
+fill = Color(0.11, 0.118, 0.145, 0.96)
+fill_border = Color(1, 1, 1, 0.1)
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Options"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.01, -0.005, -0.005)

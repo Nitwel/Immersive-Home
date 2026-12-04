@@ -1,31 +1,69 @@
 extends Entity
+## camera: the feed in a frame, with a red dot while it streams live, and keys to go
+## live, save a snapshot and make the picture bigger. The settings set the frame rate.
 
 const Entity = preload ("../entity.gd")
+const UI = preload ("../entity_ui.gd")
+const CameraFrame = preload ("./camera_frame.gd")
 
-@export var view_width = 0.15
+const PAD = 0.012
+const FEED_WIDTH = 0.236
+const BIG_FEED_WIDTH = 0.46
+const KEY_HEIGHT = 0.03
+const KEY_GAP = 0.006
+const NAME_ROW = 0.024
+## How long "Saved 17:42" shows after a snapshot, in seconds.
+const SAVED_TIME = 4.0
 
-@onready var view = $View
-@onready var http_request: HTTPRequest = $HTTPRequest
-@onready var mesh = $MeshInstance3D
-@onready var refresh_timer = $RefreshTimer
+const STATE_NAMES = {"idle": "Idle", "recording": "Recording", "streaming": "Streaming"}
+
 @onready var settings = $Settings
 
 var cam_active = R.state(false)
 var cam_fps = R.state(10)
+## Option: the picture at twice the size
+var big = R.state(false)
 
-# Latest entity_picture path; refreshed on every state update since it carries a rotating access token.
-var image_url := ""
+var panel: Panel3D
+var name_label: Label3D
+var state_label: Label3D
+var feed: CameraFrame
+var live_key: Button3D
+var snapshot_key: Button3D
+var size_key: Button3D
 
-# Called when the node enters the scene tree for the first time.
+var state := "unknown"
+var _saved_until := 0.0
+
 func _ready():
 	super()
+	icon.value = "photo_camera"
 
-	R.effect(func(_arg):
-		refresh_timer.wait_time=1.0 / cam_fps.value
+	panel = UI.card(self, Vector2(FEED_WIDTH + PAD * 2, 0.2))
+	name_label = UI.label(self, entity_id, 14, Vector3.ZERO)
+	name_label.font = UI.CaptionFont
+	state_label = UI.label(self, "", 11, Vector3.ZERO, HORIZONTAL_ALIGNMENT_RIGHT)
+	state_label.modulate = UI.MUTED_COLOR
+
+	feed = CameraFrame.new()
+	feed.entity_id = entity_id
+	add_child(feed)
+	feed.resized.connect(_layout)
+
+	live_key = UI.text_key(self, "Live", Vector3.ZERO, KEY_HEIGHT, 13)
+	snapshot_key = UI.text_key(self, "Snapshot", Vector3.ZERO, KEY_HEIGHT, 13)
+	size_key = UI.text_key(self, "Smaller", Vector3.ZERO, KEY_HEIGHT, 13)
+	size_key.label = "Bigger"
+
+	live_key.on_button_up.connect(func(): cam_active.value = not cam_active.value)
+	snapshot_key.on_button_up.connect(_snapshot)
+	size_key.on_button_up.connect(func():
+		big.value = not big.value
+		if App.house != null:
+			App.house.save_all_entities()
 	)
 
 	remove_child(settings)
-
 	R.effect(func(_arg):
 		if show_settings.value:
 			add_child(settings)
@@ -35,97 +73,89 @@ func _ready():
 			App.house.save_all_entities()
 	)
 
-	refresh_timer.timeout.connect(load_image)
-
 	R.effect(func(_arg):
-		if cam_active.value:
-			refresh_timer.start()
-		else:
-			refresh_timer.stop()
+		feed.live = cam_active.value
+		UI.style_key(live_key, CameraFrame.LIVE_COLOR if cam_active.value else Color(0, 0, 0, 0))
+	)
+	R.effect(func(_arg):
+		feed.fps = cam_fps.value
+	)
+	R.effect(func(_arg):
+		feed.width = BIG_FEED_WIDTH if big.value else FEED_WIDTH
+		size_key.label = "Smaller" if big.value else "Bigger"
+		_layout()
 	)
 
-	icon.value = "photo_camera"
-
-	var stateInfo = await HomeApi.get_state(entity_id)
-
-	set_state(stateInfo)
+	set_state(await HomeApi.get_state(entity_id))
 
 	await HomeApi.watch_state(entity_id, func(new_state):
 		set_state(new_state)
 	)
 
-func set_state(stateInfo):
-	if stateInfo == null||stateInfo["state"] == "unavailable":
-		image_url = ""
-		view.texture = null
-		mesh.visible = true
+func set_state(state_info):
+	if state_info == null:
 		return
+	state = str(state_info["state"])
+	var attributes = UI.attributes_of(state_info)
+	var available = state != "unavailable"
+	feed.set_state(state_info)
+	UI.fit_label(name_label, UI.entity_name(entity_id, attributes), feed.width - 0.07)
+	for key in [live_key, snapshot_key]:
+		key.disabled = not available
+		UI.dim_button(key, not available)
+	_show_state()
+	_layout()
 
-	if stateInfo["attributes"].has("entity_picture"):
-		image_url = stateInfo["attributes"]["entity_picture"]
-		load_image()
-
-func load_image():
-	if image_url == "":
+func _show_state():
+	if Time.get_unix_time_from_system() < _saved_until:
 		return
+	state_label.text = STATE_NAMES.get(state, state.capitalize())
 
-	if http_request.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED:
+## Saves the current picture in Home Assistant's www folder, where it can be opened
+## as /local/snapshots/<camera>_<time>.jpg.
+func _snapshot():
+	if state == "unavailable":
 		return
+	var now = Time.get_datetime_dict_from_system()
+	var stamp = "%04d%02d%02d_%02d%02d%02d" % [now.year, now.month, now.day, now.hour, now.minute, now.second]
+	HomeApi.set_state(entity_id, "snapshot", {"filename": "/config/www/snapshots/%s_%s.jpg" % [entity_id.split(".")[1], stamp]})
+	state_label.text = "Saved %02d:%02d" % [now.hour, now.minute]
+	_saved_until = Time.get_unix_time_from_system() + SAVED_TIME
+	get_tree().create_timer(SAVED_TIME + 0.1).timeout.connect(_show_state)
 
-	var url = image_url
-
-	http_request.request(HomeApi.get_http_url() + url)
-
-	var result = await http_request.request_completed
-
-	if result[0] != HTTPRequest.RESULT_SUCCESS:
-		print("Error loading image: ", result[0], " ", result[1])
+func _layout():
+	if feed == null or not feed.is_inside_tree():
 		return
+	var width = feed.width + PAD * 2
+	var height = PAD * 2 + NAME_ROW + feed.height + 0.012 + KEY_HEIGHT
+	var top = height / 2
+	var left = -width / 2 + PAD
+	var right = width / 2 - PAD
 
-	var headers = Array(result[2]).reduce(func(acc, header):
-		var pair=header.split(":")
-		acc[pair[0]]=pair[1].trim_prefix(" ").trim_suffix(" ")
-		return acc
-	, {})
+	name_label.position = Vector3(left, top - PAD - 0.008, 0)
+	state_label.position = Vector3(right, top - PAD - 0.008, 0)
+	feed.position = Vector3(0, top - PAD - NAME_ROW - feed.height / 2, 0.001)
 
-	var content_type = headers["Content-Type"] if headers.has("Content-Type") else "image/png"
+	var y = top - PAD - NAME_ROW - feed.height - 0.012 - KEY_HEIGHT / 2
+	var x = left
+	for key in [live_key, snapshot_key]:
+		key.position = Vector3(x + key.size.x / 2, y, 0)
+		x += key.size.x + KEY_GAP
+	# Bigger is about the frame, so it sits on the other side
+	size_key.size.x = UI.text_width("Smaller", 13) + KEY_HEIGHT * 0.9
+	size_key.position = Vector3(right - size_key.size.x / 2, y, 0)
 
-	var image = Image.new()
-	var error
-
-	match content_type:
-		"image/png":
-			error = image.load_png_from_buffer(result[3])
-		"image/jpeg":
-			error = image.load_jpg_from_buffer(result[3])
-		"image/gif":
-			error = image.load_gif_from_buffer(result[3])
-		"image/bmp":
-			error = image.load_bmp_from_buffer(result[3])
-		"image/webp":
-			error = image.load_webp_from_buffer(result[3])
-		_:
-			print("Unsupported content type: ", content_type, " for image: ", url)
-			cam_active.value = false
-			return
-
-	if error != OK:
-		print("Error loading image: ", error)
-		return
-
-	var pixel_size = view_width / image.get_size().x
-
-	var texture = ImageTexture.create_from_image(image)
-	view.texture = texture
-	view.pixel_size = pixel_size
-	mesh.visible = false
+	UI.resize_card(self, panel, Vector2(width, height))
+	settings.position = Vector3(width / 2 + 0.17, 0, 0)
 
 func get_options():
 	return {
 		"cam_active": cam_active.value,
 		"cam_fps": cam_fps.value,
+		"big": big.value,
 	}
 
 func set_options(options):
 	if options.has("cam_active"): cam_active.value = options["cam_active"]
 	if options.has("cam_fps"): cam_fps.value = options["cam_fps"]
+	if options.has("big"): big.value = options["big"]

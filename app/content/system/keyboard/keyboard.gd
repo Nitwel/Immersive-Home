@@ -115,7 +115,11 @@ func _prepare_keyboard_spawn():
 			return
 
 		App.main.add_child(self)
-		global_transform = App.menu.get_node("AnimationContainer/KeyboardPlace").global_transform
+		var target = event.target
+		if target is Node3D and "size" in target and not App.menu.is_ancestor_of(target):
+			global_transform = below(target.global_transform, target.size.y)
+		else:
+			global_transform = App.menu.get_node("AnimationContainer/KeyboardPlace").global_transform
 	)
 
 	EventSystem.on_focus_out.connect(func(event):
@@ -125,6 +129,21 @@ func _prepare_keyboard_spawn():
 		_parent = get_parent()
 		_parent.remove_child(self)
 	)
+
+## Where the keyboard opens for a field out in the room: right below it, at half size
+## and tilted back like a keyboard on a desk, its top edge just under the field.
+## [param field] is the field's global transform, [param field_height] its local height.
+static func below(field: Transform3D, field_height: float) -> Transform3D:
+	const SCALE = 0.5
+	const TILT = PI / 6 # 30°
+	const SPACING = 0.012
+	var half_height = LAYOUT.size() * UNIT * SCALE / 2
+	var frame = field.orthonormalized()
+	var turned = frame.basis * Basis(Vector3.RIGHT, -TILT).scaled(Vector3.ONE * SCALE)
+	var drop = field_height * field.basis.get_scale().y / 2 + SPACING + half_height * cos(TILT)
+	# Leaning back would put the top edge behind the field; bring it forward so it starts there.
+	var origin = frame.origin - frame.basis.y * drop + frame.basis.z * (half_height * sin(TILT) + 0.01)
+	return Transform3D(turned, origin)
 
 func _create_keys():
 	for row_index in LAYOUT.size():

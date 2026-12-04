@@ -1,6 +1,6 @@
 extends RefCounted
 ## Shared layout of the Room setup views (overview, rooms, doors): the floor plan
-## on a card on the left, a title, hint and the controls in a column on the right.
+## in a well on the left, a title, hint and the controls in a column on the right.
 ## Positions are in the menu content's space: x 0 .. 0.42, y 0 .. -0.32, with the
 ## view tabs along the top.
 
@@ -15,9 +15,10 @@ const COLUMN_WIDTH = 0.15
 const TITLE_Y = -0.09
 const BUTTON = 0.035
 
-## The floor plan on its card, in [param mode] (RoomsMap.Mode).
+## The floor plan in a well, in [param mode] (RoomsMap.Mode).
 static func plan(parent: Node3D, mode: int) -> RoomsMap:
-	var card = UI.glass(parent, Vector2(CARD_SIZE, CARD_SIZE))
+	var card = UI.well(parent, Vector2(CARD_SIZE, CARD_SIZE))
+	card.corner_radius = 0.012
 	card.position = CARD_CENTER
 	var node = RoomsMap.new()
 	node.size = PLAN_SIZE

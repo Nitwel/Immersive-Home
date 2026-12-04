@@ -2,16 +2,16 @@
 
 [ext_resource type="Script" uid="uid://cdm8rsm76p54t" path="res://content/system/keyboard/keyboard.gd" id="1_maojw"]
 [ext_resource type="Script" uid="uid://l2fgupqbucew" path="res://content/functions/movable.gd" id="4_86fct"]
-[ext_resource type="Shader" uid="uid://iy8r68qd33qd" path="res://content/ui/components/panel/glass.gdshader" id="5_0dbg6"]
+[ext_resource type="Shader" path="res://content/ui/components/panel/backdrop.gdshader" id="5_0dbg6"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_k5ib7"]
 size = Vector3(0.93, 0.33, 0.06)
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_x72nd"]
-render_priority = 19
+render_priority = -3
 shader = ExtResource("5_0dbg6")
-shader_parameter/color = Color(1, 1, 1, 0.3)
-shader_parameter/border_color = Color(1, 1, 1, 1)
+shader_parameter/color = Color(0.11, 0.118, 0.145, 0.96)
+shader_parameter/border_color = Color(1, 1, 1, 0.1)
 shader_parameter/edge_color = Color(0, 0, 0, 1)
 shader_parameter/border_size = 0.00075
 shader_parameter/border_fade_in = 0.00375
