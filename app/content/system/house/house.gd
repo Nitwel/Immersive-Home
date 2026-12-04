@@ -209,10 +209,28 @@ func create_entity(entity_id: String, entity_position: Vector3, type=null):
 
 	room.get_node("Entities").add_child(entity)
 	entity.global_position = entity_position
+	_face_user(entity)
 
 	save_all_entities()
 
 	return entity
+
+## Turns a new [param entity]'s front (+z) toward the user's head, upright, so it can be
+## read right away wherever it was placed.
+func _face_user(entity: Node3D):
+	var camera = App.camera if is_instance_valid(App.camera) else get_viewport().get_camera_3d()
+	if camera == null:
+		return
+	var to_camera = camera.global_position - entity.global_position
+	to_camera.y = 0
+	if to_camera.length_squared() < 0.0001:
+		# Right under the head: face where the user looks instead
+		to_camera = camera.global_basis.z
+		to_camera.y = 0
+		if to_camera.length_squared() < 0.0001:
+			return
+	var entity_scale = entity.global_basis.get_scale()
+	entity.global_basis = Basis.looking_at(to_camera, Vector3.UP, true).scaled_local(entity_scale)
 
 func create_entity_in(entity_id: String, room_name: String, type=null):
 	var room = find_room(room_name)
