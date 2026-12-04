@@ -24,7 +24,7 @@ const CHIP_PADDING = 0.014
 const CHIPS_WIDTH = 0.38
 const TITLE_FONT = 13
 const SUBTITLE_FONT = 8
-const PLACE_DEVICE_SIZE = Vector3(0.05, 0.022, 0.01)
+const PLACE_DEVICE_SIZE = Vector3(0.066, 0.022, 0.01)
 
 @onready var search_input: Input3D = $Input
 @onready var chips_root: Node3D = $Chips
@@ -253,7 +253,7 @@ func _ready():
 	place_device_button=ButtonScene.instantiate()
 	place_device_button.size=PLACE_DEVICE_SIZE
 	place_device_button.font_size=SUBTITLE_FONT
-	place_device_button.label="Place all"
+	place_device_button.label="Place device"
 	place_device_button.position=Vector3(ENTITY_SIZE.x - PLACE_DEVICE_SIZE.x / 2, -0.106, 0)
 	$Detail.add_child(place_device_button)
 	place_device_button.on_button_up.connect(func():

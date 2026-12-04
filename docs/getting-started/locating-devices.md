@@ -41,7 +41,7 @@ A scanner is found by the name at the end of these sensors, so they have to end 
 
 Every scanner has to be placed in your house so Immersive Home knows where it is. There's nothing special to place: put the scanner's device in your rooms like any other device. The headset shares the floor plan with Home Assistant, so the positions update a few seconds after you move a scanner.
 
-- In the [Widgets panel](/getting-started/placing-devices#the-widgets-panel), select the scanner's device and press **Place all**. This places a device card with all its entities. Put the card where the scanner is.
+- In the [Widgets panel](/getting-started/placing-devices#the-widgets-panel), select the scanner's device and press **Place device**. This places a device card with all its entities. Put the card where the scanner is.
 - Or place any single entity of the scanner's device, for example a Shelly's switch that you'd place anyway.
 
 Place scanners at their real height too: a proxy on top of a cupboard and one on the floor are heard differently.

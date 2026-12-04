@@ -26,7 +26,7 @@ Entities can only be placed inside a room.
 
 ## Placing a Whole Device
 
-Press **Place all** on a device to place it as one device card with all its entities. The card shows more the closer you get:
+Press **Place device** on a device to place it as one device card with all its entities. The card shows more when you point at it or come close:
 
 - **From across the room** it is an orb with the device's icon and one value, such as the power it draws. The orb tells the state by its shape:
   - While the device is on, it glows in the device's colour, for example a light in its own colour or a heating thermostat in orange.
@@ -38,7 +38,7 @@ Press **Place all** on a device to place it as one device card with all its enti
   - Weather shows the weather as its icon with the temperature beneath. Air quality is a leaf in the colour of its band. A door or motion sensor says what it means, like Open or Clear.
 
   Press the orb to turn the device on or off. Hold it to bring the card in front of you.
-- **A few steps away, or when you point at it**, a ring of bubbles opens around the orb, one per entity. Pressing a bubble does that entity's main action: turn it on or off, play or pause, open or close. Something with a value to set is a small knob: a light's brightness, a speaker's volume, a fan's speed, a blind's position, a thermostat's target temperature or a number. Point at it, hold the trigger and roll your wrist to turn it, one click per step, like turning a knob up close. A press without turning does the main action. Locks and alarms have no shortcut, so they can't be opened by accident from across the room. A sensor shows the last three hours as a line under the ring, with how much it changed in the last hour. Weather shows today's high and low and when the rain starts. A person shows the room or zone they're in and since when. A camera's picture grows and goes live, with when motion was last seen. An update waiting shows its versions and becomes an Install bubble. A calendar shows the rest of today, a to-do list its next items.
+- **When you point at it**, a ring of bubbles opens around the orb, one per entity. Pressing a bubble does that entity's main action: turn it on or off, play or pause, open or close. Something with a value to set is a small knob: a light's brightness, a speaker's volume, a fan's speed, a blind's position, a thermostat's target temperature or a number. Point at it, hold the trigger and roll your wrist to turn it, one click per step, like turning a knob up close. A press without turning does the main action. Locks and alarms have no shortcut, so they can't be opened by accident from across the room. A sensor shows the last three hours as a line under the ring, with how much it changed in the last hour. Weather shows today's high and low and when the rain starts. A person shows the room or zone they're in and since when. A camera's picture grows and goes live, with when motion was last seen. An update waiting shows its versions and becomes an Install bubble. A calendar shows the rest of today, a to-do list its next items.
 - **Within arm's reach** it becomes a panel to touch: push buttons, sliders for brightness, position or volume, and readings as tiles. Press an entity's name to open its full widget next to the card. The device's settings and diagnostics, such as firmware or signal strength, are folded into one line at the bottom.
 
 ## Moving and Removing Widgets
