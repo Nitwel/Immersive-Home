@@ -85,6 +85,7 @@ func create_voice_assistant():
 		elif settings_store.voice_assistant == false&&voice_assistant != null:
 			remove_child(voice_assistant)
 			voice_assistant.queue_free()
+			voice_assistant=null
 	)
 
 func _process(delta):

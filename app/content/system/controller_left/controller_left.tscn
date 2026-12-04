@@ -95,19 +95,19 @@ external_skeleton = NodePath("../hand_l/Armature/Skeleton3D")
 transform = Transform3D(-0.0922588, -0.0922553, 0.482677, -0.353553, 0.353553, -2.63596e-06, -0.341303, -0.341304, -0.130471, 0.003, 0.041, 0.001)
 
 [node name="MapView" parent="Palm/QuickActions" unique_id=33150624 instance=ExtResource("6_x5vuc")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.0600001, 0, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.03, 0, 0)
 label = "map"
 icon = true
 size = Vector3(0.04, 0.04, 0.05)
 
-[node name="Temperature" parent="Palm/QuickActions" unique_id=1703823931 instance=ExtResource("6_x5vuc")]
-label = "device_thermostat"
+[node name="Menu" parent="Palm/QuickActions" unique_id=1703823931 instance=ExtResource("6_x5vuc")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.03, 0, 0)
+label = "menu"
 icon = true
 size = Vector3(0.04, 0.04, 0.05)
 
-[node name="Humidity" parent="Palm/QuickActions" unique_id=897409472 instance=ExtResource("6_x5vuc")]
-transform = Transform3D(1, 1.73472e-18, 0, 0, 1, 0, 0, 0, 1, 0.0600001, -5.68873e-13, 0)
-label = "humidity_mid"
+[node name="Voice" parent="Palm/QuickActions" unique_id=897409472 instance=ExtResource("6_x5vuc")]
+label = "mic"
 icon = true
 size = Vector3(0.04, 0.04, 0.05)
 

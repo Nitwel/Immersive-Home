@@ -16,6 +16,13 @@ var pipe_starting := false
 var pending_audio := PackedByteArray()
 var pipe_start_time := 0
 var handler_id := 0
+## The stage the current run started at: "wake_word", or "stt" for push to talk.
+var pipe_stage := ""
+## Push to talk was pressed while a wake word run was going: that run is ended and
+## a run starting at speech to text follows once it has. Audio meanwhile is kept.
+var listen_next := false
+## The audio ended before the run started: the end is sent after the kept audio.
+var end_pending := false
 var wake_word = null:
 	set(value):
 		if value != wake_word&&value != null:
@@ -46,38 +53,70 @@ func _init(hass: HASS_API):
 	api.connection.on_packed_received.connect(handle_message)
 
 func start_wakeword() -> bool:
-	# Give up on a start request Home Assistant never confirmed.
-	if pipe_starting and Time.get_ticks_msec() - pipe_start_time > START_TIMEOUT_MS:
-		pipe_starting = false
+	_drop_stale_start()
 
-	if pipe_running or pipe_starting:
+	if pipe_running or pipe_starting or listen_next:
 		return false
 
-	pipe_starting = true
-	pipe_start_time = Time.get_ticks_msec()
 	pending_audio.clear()
+	end_pending = false
+	_run("wake_word")
+	return true
+
+func start_listening() -> bool:
+	_drop_stale_start()
+
+	if pipe_stage == "stt" and (pipe_running or pipe_starting):
+		return false
+
+	pending_audio.clear()
+	end_pending = false
+
+	if pipe_running or pipe_starting:
+		# A wake word run is going: end its audio, which ends the run. Before
+		# run-start there's no handler id to end it with, that happens on run-start.
+		listen_next = true
+		if pipe_running:
+			_send_audio(PackedByteArray())
+		return true
+
+	_run("stt")
+	return true
+
+## Gives up on a start request Home Assistant never confirmed.
+func _drop_stale_start():
+	if pipe_starting and Time.get_ticks_msec() - pipe_start_time > START_TIMEOUT_MS:
+		pipe_starting = false
+		pipe_stage = ""
+
+func _run(stage: String):
+	pipe_starting = true
+	pipe_stage = stage
+	pipe_start_time = Time.get_ticks_msec()
+
+	var input = {"sample_rate": 16000}
+	if stage == "wake_word":
+		input["timeout"] = 5
 
 	api.connection.send_packet({
 		"type": "assist_pipeline/run",
-		"start_stage": "wake_word",
+		"start_stage": stage,
 		"end_stage": "tts",
-		"input": {
-			"timeout": 5,
-			"sample_rate": 16000
-		},
+		"input": input,
 		"timeout": 60
 	}, true)
 
-	return true
-
 func send_data(data: PackedByteArray) -> void:
-	if pipe_running:
+	if listen_next or (pipe_starting and not pipe_running):
+		# Keep the first words (the wake word, or the command) instead of dropping them.
+		if data.size() > 0:
+			pending_audio.append_array(data)
+			if pending_audio.size() > MAX_PENDING_BYTES:
+				pending_audio = pending_audio.slice(pending_audio.size() - MAX_PENDING_BYTES)
+		else:
+			end_pending = true
+	elif pipe_running:
 		_send_audio(data)
-	elif pipe_starting and data.size() > 0:
-		# Keep the first words (usually the wake word) instead of dropping them.
-		pending_audio.append_array(data)
-		if pending_audio.size() > MAX_PENDING_BYTES:
-			pending_audio = pending_audio.slice(pending_audio.size() - MAX_PENDING_BYTES)
 
 ## Sends audio to the running pipeline, prefixed with the handler id in 8 bits.
 ## An empty array tells Home Assistant the audio stream has ended.
@@ -105,9 +144,17 @@ func handle_message(message: Dictionary):
 			pipe_starting = false
 			handler_id = event["data"]["runner_data"]["stt_binary_handler_id"]
 
-			if pending_audio.size() > 0:
+			if listen_next:
+				# Push to talk came in while this wake word run was starting: end it,
+				# the audio kept so far goes to the run that follows.
+				_send_audio(PackedByteArray())
+			elif pending_audio.size() > 0:
 				_send_audio(pending_audio)
 				pending_audio.clear()
+
+			if end_pending and not listen_next:
+				end_pending = false
+				_send_audio(PackedByteArray())
 		"wake_word-end":
 			if pipe_running == false:
 				return
@@ -151,13 +198,23 @@ func handle_message(message: Dictionary):
 
 			tts_sound = sound
 		"error":
-			if event["data"]["code"] == "stt-no-text-recognized":
+			# The wake word run ended on purpose for push to talk isn't an error.
+			if listen_next:
+				return
+			if event["data"]["code"] == "stt-no-text-recognized" or pipe_stage == "stt":
 				on_error.emit()
 		"run-end":
 			pipe_running = false
 			pipe_starting = false
-			pending_audio.clear()
+			pipe_stage = ""
 			wake_word = null
 			handler_id = 0
+
+			if listen_next:
+				listen_next = false
+				_run("stt")
+			else:
+				pending_audio.clear()
+				end_pending = false
 		_:
 			pass
