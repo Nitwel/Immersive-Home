@@ -383,7 +383,7 @@ class Shortcuts extends View:
 		var radius = maxf(MIN_RADIUS, count * BUBBLE_SPACING / TAU)
 		var outer = radius + 0.06 if count > 0 else ORB_SIZE
 
-		var disc = UI.glass(_content, Vector2(outer * 2, outer * 2))
+		var disc = UI.backdrop(_content, Vector2(outer * 2, outer * 2))
 		disc.corner_radius = outer
 		disc.position = Vector3(0, 0, -0.006)
 
@@ -680,7 +680,7 @@ class Touch extends View:
 			_diagnostics(parts.diagnostic, data, left, inner)
 
 		var height = -_y + PADDING
-		var panel = UI.glass(_content, Vector2(WIDTH, height))
+		var panel = UI.backdrop(_content, Vector2(WIDTH, height))
 		panel.position = Vector3(0, -height / 2, back)
 
 		# The top edge stays put, so opening the diagnostics grows the panel downwards

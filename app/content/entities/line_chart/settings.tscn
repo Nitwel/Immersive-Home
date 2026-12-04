@@ -37,6 +37,9 @@ material_override = SubResource("ShaderMaterial_pqb3y")
 mesh = SubResource("QuadMesh_b6qk4")
 skeleton = NodePath("../..")
 size = Vector2(0.3, 0.2)
+fill = Color(0.11, 0.118, 0.145, 0.96)
+fill_border = Color(1, 1, 1, 0.1)
+background = true
 
 [node name="Name" type="Label3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.14, 0.07, 0)

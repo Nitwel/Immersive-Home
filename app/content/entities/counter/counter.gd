@@ -12,7 +12,6 @@ const KEY = 0.036
 const MIN_WIDTH = 0.17
 ## The odometer shows at least this many digits.
 const MIN_DIGITS = 2
-const TILE_COLOR = Color(0.07, 0.075, 0.09)
 
 @onready var click_sound = $ClickSound
 
@@ -79,11 +78,7 @@ func set_state(state_info):
 ## A tile per character; a digit that changed rolls in from below.
 func _show_digits(text: String):
 	while _tiles.size() < text.length():
-		var tile = UI.glass(self, TILE)
-		tile.corner_radius = 0.006
-		tile.fill = TILE_COLOR
-		tile.fill_border = Color(1, 1, 1, 0.08)
-		tile.material_override.render_priority = 2
+		var tile = UI.well(self, TILE)
 		var digit = UI.label(tile, "", 30, Vector3(0, 0, 0.001), HORIZONTAL_ALIGNMENT_CENTER)
 		digit.font = UI.CaptionFont
 		_tiles.append(tile)

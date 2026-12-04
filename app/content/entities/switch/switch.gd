@@ -156,7 +156,7 @@ func _build_slim():
 	)
 
 func _build():
-	_plate_material = _material(Color(0.07, 0.075, 0.09), 0.2, 0.6)
+	_plate_material = _material(UI.WELL_COLOR, 0.2, 0.6)
 	var plate = _box("Plate", PLATE_SIZE, _plate_material)
 	var plate_y = PLATE_TOP - PLATE_SIZE.y / 2
 	plate.position = Vector3(0, plate_y, PLATE_SIZE.z / 2)

@@ -552,7 +552,7 @@ func _update_settings_position():
 
 func _build_settings():
 	_settings = Node3D.new()
-	UI.glass(_settings, SETTINGS_SIZE)
+	UI.backdrop(_settings, SETTINGS_SIZE)
 
 	var left = -SETTINGS_SIZE.x / 2 + PADDING
 	var right = SETTINGS_SIZE.x / 2 - 0.02

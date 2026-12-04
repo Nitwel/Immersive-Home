@@ -15,10 +15,14 @@ const CaptionFont = preload ("res://assets/fonts/Montserrat-SemiBold.ttf")
 
 ## The look shared by the widgets: a dark card, keys a shade lighter, light text and
 ## muted grey captions.
-const CARD_COLOR = Color(0.11, 0.118, 0.145, 0.96)
-const CARD_BORDER = Color(1, 1, 1, 0.1)
-const KEY_COLOR = Color(0.17, 0.18, 0.216, 1)
-const KEY_BORDER = Color(1, 1, 1, 0.14)
+## The colours come from Panel3D, so the menu and the rest of the app look the same.
+const CARD_COLOR = Panel3D.CARD_COLOR
+const CARD_BORDER = Panel3D.CARD_BORDER
+const KEY_COLOR = Panel3D.KEY_COLOR
+const KEY_BORDER = Panel3D.KEY_BORDER
+## A recessed tile for a value: a field, a drum, the counter's digits, a picture.
+const WELL_COLOR = Panel3D.WELL_COLOR
+const WELL_BORDER = Panel3D.WELL_BORDER
 const TEXT_COLOR = Color(0.93, 0.94, 0.96)
 const MUTED_COLOR = Color(0.66, 0.68, 0.72)
 ## Text on an accent-coloured key or chip.
@@ -40,12 +44,32 @@ static func card(entity: Node3D, size: Vector2) -> Panel3D:
 	resize_card(entity, panel, size)
 	return panel
 
-## Glass panel of [param size] centred on [param parent], e.g. for a settings panel.
+## Panel of [param size] centred on [param parent], in the card's colours, e.g. for a
+## settings panel; set its fill for anything else.
 static func glass(parent: Node3D, size: Vector2) -> Panel3D:
 	var panel: Panel3D = PanelScene.instantiate()
 	panel.size = size
 	panel.corner_radius = 0.012
 	parent.add_child(panel)
+	panel.fill = CARD_COLOR
+	panel.fill_border = CARD_BORDER
+	return panel
+
+## A panel behind other controls, like a settings panel: drawn before them so it
+## can't cover them.
+static func backdrop(parent: Node3D, size: Vector2) -> Panel3D:
+	var panel = glass(parent, size)
+	panel.background = true
+	return panel
+
+## A well: a dark recessed tile of [param size] for a value, like a drum's or the
+## counter's digits.
+static func well(parent: Node3D, size: Vector2) -> Panel3D:
+	var panel = glass(parent, size)
+	panel.corner_radius = 0.006
+	panel.fill = WELL_COLOR
+	panel.fill_border = WELL_BORDER
+	panel.material_override.render_priority = 2
 	return panel
 ## Changes the card (and grab shape) to [param size], centred at [param center_y].
 ## Used by widgets that drop rows for features a device doesn't support.

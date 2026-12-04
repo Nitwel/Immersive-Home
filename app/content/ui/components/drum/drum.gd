@@ -13,7 +13,6 @@ const PanelScene = preload ("res://content/ui/components/panel/panel.tscn")
 ## -1 to the value before, +1 to the one after.
 signal stepped(direction: int)
 
-const TILE_COLOR = Color(0.07, 0.075, 0.09)
 const NEIGHBOUR_ALPHA = 0.38
 ## A move shorter than this (metres) is a tap.
 const TAP_SLOP = 0.004
@@ -44,8 +43,8 @@ func _ready():
 	add_child(tile)
 	tile.size = Vector2(width, row * 1.15)
 	tile.corner_radius = 0.006
-	tile.fill = TILE_COLOR
-	tile.fill_border = Color(1, 1, 1, 0.08)
+	tile.fill = Panel3D.WELL_COLOR
+	tile.fill_border = Panel3D.WELL_BORDER
 	tile.material_override.render_priority = 2
 
 	previous_label = _label(font_size - 6, row)

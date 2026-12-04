@@ -179,7 +179,7 @@ func _build():
 func _build_settings():
 	settings = Node3D.new()
 	settings.position = Vector3(WIDTH / 2.0 + 0.01 + SETTINGS_SIZE.x / 2.0, -SETTINGS_SIZE.y / 2.0, 0)
-	UI.glass(settings, SETTINGS_SIZE)
+	UI.backdrop(settings, SETTINGS_SIZE)
 	var left = -SETTINGS_SIZE.x / 2.0 + 0.012
 	var right = SETTINGS_SIZE.x / 2.0 - 0.02
 	UI.label(settings, "Map Settings", 18, Vector3(left, SETTINGS_SIZE.y / 2.0 - 0.018, 0))

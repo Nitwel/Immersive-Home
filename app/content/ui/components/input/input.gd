@@ -55,6 +55,10 @@ var input_plane = Plane(Vector3.UP, Vector3.ZERO)
 
 func _ready():
 	text_handler.label = label
+	# A dark well, edged in orange while it has the focus
+	panel.fill = Panel3D.WELL_COLOR
+	panel.fill_border = Panel3D.KEY_BORDER
+	panel.show_active = true
 
 	Update.props(self, ["text", "disabled", "width", "placeholder"])
 	_update()

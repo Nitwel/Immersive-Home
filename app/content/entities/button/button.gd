@@ -153,7 +153,7 @@ func _spring_back(delay: float):
 # ---------------------------------------------------------------------------
 
 func _build():
-	_plate_material = _material(Color(0.07, 0.075, 0.09), 0.2, 0.6)
+	_plate_material = _material(UI.WELL_COLOR, 0.2, 0.6)
 	_plate = MeshInstance3D.new()
 	_plate.mesh = BoxMesh.new()
 	_plate.material_override = _plate_material

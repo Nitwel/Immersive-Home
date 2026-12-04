@@ -57,11 +57,7 @@ var _loaded_at := -1
 var _available := true
 
 func _ready():
-	frame = UI.glass(self, Vector2(width, height))
-	frame.corner_radius = 0.006
-	frame.fill = Color(0.05, 0.055, 0.065)
-	frame.fill_border = Color(1, 1, 1, 0.12)
-	frame.material_override.render_priority = 2
+	frame = UI.well(self, Vector2(width, height))
 
 	picture = MeshInstance3D.new()
 	picture.mesh = QuadMesh.new()

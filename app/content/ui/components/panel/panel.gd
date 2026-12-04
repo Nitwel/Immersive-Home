@@ -4,12 +4,24 @@ class_name Panel3D
 
 const PanelMaterial = preload ("panel.material")
 
-const COLOR = Color(1.0, 1.0, 1.0, 0.3)
-const BORDER_COLOR = Color(1.0, 1.0, 1.0, 1.0)
-const COLOR_ACTIVE = Color(0.949, 0.353, 0.22, 0.3)
-const BORDER_COLOR_ACTIVE = Color(0.949, 0.353, 0.22, 1.0)
-const COLOR_HOVER = Color(0.5, 0.5, 0.5, 0.3)
-const BORDER_COLOR_HOVER = Color(0.7, 0.7, 0.7, 1.0)
+## The app's look, shared by the menu, the widgets and every other panel: dark cards,
+## keys a shade lighter, wells (fields, tracks, tiles with a value) a shade darker,
+## and orange for what is selected.
+const CARD_COLOR = Color(0.11, 0.118, 0.145, 0.96)
+const CARD_BORDER = Color(1, 1, 1, 0.1)
+const KEY_COLOR = Color(0.17, 0.18, 0.216, 1)
+const KEY_BORDER = Color(1, 1, 1, 0.14)
+const WELL_COLOR = Color(0.07, 0.075, 0.09)
+const WELL_BORDER = Color(1, 1, 1, 0.08)
+const ACCENT = Color(0.949, 0.353, 0.22)
+
+## Without a [member fill], a panel looks like a key.
+const COLOR = KEY_COLOR
+const BORDER_COLOR = KEY_BORDER
+const COLOR_ACTIVE = Color(0.36, 0.16, 0.11, 1)
+const BORDER_COLOR_ACTIVE = ACCENT
+const COLOR_HOVER = Color(0.23, 0.24, 0.28, 1)
+const BORDER_COLOR_HOVER = Color(1, 1, 1, 0.3)
 ## Border solid line and inner fade width in meters at border = 1.0
 const BORDER_SIZE = 1.0 / 2000.0
 const BORDER_FADE_IN = 5.0 / 2000.0
@@ -36,8 +48,9 @@ const BORDER_FADE_IN = 5.0 / 2000.0
 		corner_radius = value
 		_update_corner_radius()
 
-## A solid look instead of the glass one: the panel is filled with this colour and edged
-## with [member fill_border]. Fully transparent (the default) keeps the glass look.
+## Fills the panel with this colour, edged with [member fill_border], e.g. [constant CARD_COLOR]
+## for a background. Fully transparent (the default) gives the key look, which lights up
+## while hovered and turns orange while active.
 @export var fill := Color(0, 0, 0, 0):
 	set(value):
 		fill = value
@@ -48,15 +61,34 @@ const BORDER_FADE_IN = 5.0 / 2000.0
 		fill_border = value
 		_update_style()
 
+## Drawn before everything on it, so it can't cover the keys and labels on it: for a
+## card or a settings panel. Set by UI.glass.
+@export var background := false:
+	set(value):
+		background = value
+		if material_override != null:
+			material_override.render_priority = 1 if background else _priority
+
+## Edges a filled panel in [constant ACCENT] while [member active], e.g. a focused field.
+@export var show_active := false:
+	set(value):
+		show_active = value
+		_update_style()
+
 ## Border thickness multiplier for BORDER_SIZE / BORDER_FADE_IN.
 @export var border = 0.6:
 	set(value):
 		border = value
 		_update_border()
 
+var _priority := 0
+
 func _ready():
 	mesh = QuadMesh.new()
 	material_override = PanelMaterial.duplicate()
+	_priority = material_override.render_priority
+	if background:
+		material_override.render_priority = 1
 	_update_style()
 	_update_size()
 	_update_corner_radius()
@@ -75,7 +107,7 @@ func _update_style():
 	if fill.a > 0:
 		# Pointing at a filled panel lightens it a little
 		material_override.set_shader_parameter("color", fill.lightened(0.12) if hovering else fill)
-		material_override.set_shader_parameter("border_color", fill_border)
+		material_override.set_shader_parameter("border_color", ACCENT if active and show_active else fill_border)
 	elif active:
 		material_override.set_shader_parameter("color", COLOR_ACTIVE)
 		material_override.set_shader_parameter("border_color", BORDER_COLOR_ACTIVE)
