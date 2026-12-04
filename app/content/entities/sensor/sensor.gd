@@ -278,9 +278,10 @@ func _draw_chart(area: Rect2, stats: Dictionary):
 		chart_dot.position = Vector3(line[-1].x, line[-1].y, 0.0004)
 		chart_dot.fill = color
 
-## Places the full line chart beside the tile.
+## Places the full line chart beside the tile, top edges lined up.
 func _open_chart():
-	App.house.create_entity(entity_id, global_position + global_basis.x * (WIDTH / 2 + 0.25), "line_chart")
+	var LineChart = load("res://content/entities/line_chart/line_chart.gd")
+	App.house.create_entity(entity_id, global_position + global_basis.x * (WIDTH / 2 + LineChart.WIDTH / 2 + 0.02), "line_chart")
 
 func get_sensor_data(type: String):
 	if sensor_data.has(type) == false:

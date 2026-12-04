@@ -387,8 +387,9 @@ func _build_gallery():
 	_entity_cell("Number", [["0–100 %", "number.percent"], ["15–30 °C, step 0.5", "number.float"]])
 	_entity_cell("Timer", [["Idle", "timer.idle"], ["Active", "timer.active"], ["Paused", "timer.paused"]])
 	_entity_cell("Weather", [["Sunny", "weather.sunny"], ["Rainy", "weather.rainy"], ["Thunder", "weather.lightning"], ["Snowy", "weather.snowy"]])
-	_entity_cell("Line chart", [["History of sensor.temperature", "sensor.temperature", false, "line_chart"],
-		["Settings open", "sensor.temperature", true, "line_chart"]])
+	_entity_cell("Line chart", [["Last 24 h", "sensor.temperature", false, "line_chart"],
+		["Last 7 days", "sensor.humidity", false, "line_chart", {"duration": 7 * 24 * 3600}],
+		["Not a number", "sensor.text", false, "line_chart"]])
 
 	_entity_cell("Climate", [["Single setpoint", "climate.living_room"], ["Range", "climate.range"], ["Off", "climate.off"]])
 	_entity_cell("Lock", [["Locked", "lock.front_door"], ["Unlocked", "lock.garage"], ["Jammed", "lock.jammed"]])

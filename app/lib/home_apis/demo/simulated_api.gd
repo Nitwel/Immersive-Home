@@ -281,7 +281,7 @@ func get_history(entity_id, start, interval, _end = null):
 	var base = float(state.state) if state.state.is_valid_float() else 20.0
 	var from = Time.get_unix_time_from_datetime_string(str(start).trim_suffix(".000Z"))
 	var now = Time.get_unix_time_from_system()
-	var step = 3600.0 if interval == "hour" else 300.0
+	var step = {"hour": 3600.0, "day": 86400.0}.get(interval, 300.0)
 
 	var data = []
 	var t = from
