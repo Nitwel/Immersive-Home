@@ -36,8 +36,9 @@ static func card(entity: Node3D, size: Vector2) -> Panel3D:
 	panel.fill = CARD_COLOR
 	panel.fill_border = CARD_BORDER
 	# Drawn before everything on it: both are see-through, and sorted by distance the card
-	# would cover the keys on its far side when seen at an angle
-	panel.material_override.render_priority = 1
+	# would cover the keys on its far side when seen at an angle. It also hides what is
+	# behind it, like another widget's labels.
+	panel.background = true
 
 	var collision: CollisionShape3D = entity.get_node("CollisionShape3D")
 	collision.shape = BoxShape3D.new()

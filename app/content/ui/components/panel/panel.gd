@@ -3,6 +3,8 @@ extends MeshInstance3D
 class_name Panel3D
 
 const PanelMaterial = preload ("panel.material")
+const GlassShader = preload ("glass.gdshader")
+const BackdropShader = preload ("backdrop.gdshader")
 
 ## The app's look, shared by the menu, the widgets and every other panel: dark cards,
 ## keys a shade lighter, wells (fields, tracks, tiles with a value) a shade darker,
@@ -61,13 +63,13 @@ const BORDER_FADE_IN = 5.0 / 2000.0
 		fill_border = value
 		_update_style()
 
-## Drawn before everything on it, so it can't cover the keys and labels on it: for a
-## card or a settings panel. Set by UI.glass.
+## Drawn before everything on it, so it can't cover the keys and labels on it, and
+## hides what is behind it (backdrop.gdshader): for a card or a settings panel. Set by
+## UI.card and UI.backdrop.
 @export var background := false:
 	set(value):
 		background = value
-		if material_override != null:
-			material_override.render_priority = 1 if background else _priority
+		_update_background()
 
 ## Edges a filled panel in [constant ACCENT] while [member active], e.g. a focused field.
 @export var show_active := false:
@@ -87,12 +89,17 @@ func _ready():
 	mesh = QuadMesh.new()
 	material_override = PanelMaterial.duplicate()
 	_priority = material_override.render_priority
-	if background:
-		material_override.render_priority = 1
+	_update_background()
 	_update_style()
 	_update_size()
 	_update_corner_radius()
 	_update_border()
+
+func _update_background():
+	if material_override == null:
+		return
+	material_override.render_priority = 1 if background else _priority
+	material_override.shader = BackdropShader if background else GlassShader
 
 func _update_border():
 	material_override.set_shader_parameter("border_size", border * BORDER_SIZE)
