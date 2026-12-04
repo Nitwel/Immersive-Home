@@ -32,7 +32,14 @@ var fps := 10.0:
 		fps = value
 		if is_inside_tree():
 			_restart_timer()
+## Seconds between two stills; 0 keeps the picture until the next state update.
 var still_interval := 10.0
+## Pictures taller than this are cropped to it.
+var min_aspect := MIN_ASPECT
+## Shown while there is no picture.
+var placeholder_icon := "photo_camera"
+## Shows the time of the picture in the corner.
+var show_time := true
 var height := 0.133
 
 var frame: Panel3D
@@ -118,7 +125,7 @@ func _restart_timer():
 		_timer.start()
 
 func _apply():
-	var shown_aspect = maxf(_aspect, MIN_ASPECT) if _texture != null else 16.0 / 9.0
+	var shown_aspect = maxf(_aspect, min_aspect) if _texture != null else 16.0 / 9.0
 	var new_height = width / shown_aspect
 	var changed = not is_equal_approx(new_height, height)
 	height = new_height
@@ -133,9 +140,9 @@ func _apply():
 	material.uv1_offset = Vector3(0, (1.0 - crop) / 2, 0)
 	picture.visible = _texture != null
 	placeholder.visible = _texture == null
-	placeholder.text = "photo_camera" if _available else "videocam_off"
+	placeholder.text = placeholder_icon if _available else "videocam_off"
 
-	badge.visible = _texture != null and (live or _loaded_at > 0)
+	badge.visible = _texture != null and (live or (show_time and _loaded_at > 0))
 	dot.visible = live
 	badge_label.text = "LIVE" if live else UI.format_clock(_loaded_at)
 	var text_width = UI.text_width(badge_label.text, 10, UI.CaptionFont)

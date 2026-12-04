@@ -80,8 +80,8 @@ Some widgets have physical controls you use like real ones. A **knob** turns thr
 | Alarm panel: for a number code, a keypad: choose how to arm, type the code and press Enter. Without a code, a key per arm mode or a Disarm key; text codes get a text field. | `alarm_control_panel` |
 | Lock: a thumb-turn with Unlock and Lock at its two ends | `lock` |
 | Select: a selector knob with the options around it, or a dropdown for long lists | `select`, `input_select` |
-| Text | `text`, `input_text` |
-| Date and time | `date`, `time`, `datetime` |
+| Text: its name and a field; touching the field opens the keyboard right below it. How many characters are used counts up under the field and turns amber near the limit. | `text`, `input_text` |
+| Date and time: a drum per day, month, year, hour and minute, with the value before and after faded above and below it. Flick a drum up or down, or tap a faded value to step to it. Beneath, the weekday and how far away it is. The change is sent once the drums rest. | `date`, `time`, `datetime` |
 | Update: the installed and the new version, a line of what's new and a big Install key that fills with the progress. Release notes shows the whole summary; Skip skips the version. | `update` |
 | To-do list: big boxes you tick by touching them (touch a ticked one to bring it back), how many are left, and a field to add an item | `todo` |
 | Calendar: an agenda of the rest of today and tomorrow, with what's on now, start times, all-day events and places | `calendar` |
@@ -89,7 +89,8 @@ Some widgets have physical controls you use like real ones. A **knob** turns thr
 | Sun: its arc across the sky with sunrise and sunset | `sun` |
 | Air quality: the air quality index, its band and where it sits on the scale, and the pollutants measured | `air_quality` |
 | Event: what fired last, like a doorbell ring or a double press, how long ago, and the ones before it | `event` |
-| Display only | `zone`, `image` |
+| Zone: who is there, as round badges with their initials, and the zone's radius | `zone` |
+| Image: the picture in a frame and when it last changed | `image` |
 
 ### Known Limitations
 

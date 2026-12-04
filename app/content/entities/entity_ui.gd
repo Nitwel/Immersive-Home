@@ -225,6 +225,9 @@ static func input(parent: Node3D, position: Vector3, width: float) -> Input3D:
 	var node: Input3D = InputScene.instantiate()
 	node.size = Vector3(width, 0.03, 0.01)
 	node.position = position
+	# The menu's size reads too big on a card
+	for path in ["Body/Label", "Body/Placeholder"]:
+		node.get_node(path).font_size = 14
 	parent.add_child(node)
 	return node
 

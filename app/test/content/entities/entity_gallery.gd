@@ -202,7 +202,9 @@ func _initial_states() -> Dictionary:
 		"date.unknown": {"state": "unknown", "attributes": {"friendly_name": "Unset date"}},
 
 		# Made-up positions around a public landmark (Brandenburg Gate, Berlin)
-		"zone.home": {"state": "2", "attributes": {"friendly_name": "Home", "latitude": 52.5163, "longitude": 13.3777, "radius": 120, "icon": "mdi:home", "passive": false}},
+		"zone.home": {"state": "2", "attributes": {"friendly_name": "Home", "latitude": 52.5163, "longitude": 13.3777, "radius": 120, "icon": "mdi:home", "passive": false,
+			"persons": ["person.alice", "person.dana"]}},
+		"person.dana": {"state": "home", "attributes": {"friendly_name": "Dana Meyer"}},
 		"person.alice": {"state": "home", "last_changed": now - 5400, "attributes": {"friendly_name": "Alice Example", "latitude": 52.5164, "longitude": 13.3781, "gps_accuracy": 25, "source": "device_tracker.alice_phone",
 			"device_trackers": ["device_tracker.alice_phone"]}},
 		"device_tracker.alice_phone": {"state": "home", "attributes": {"friendly_name": "Alice Example phone", "source_type": "gps", "battery_level": 64}},

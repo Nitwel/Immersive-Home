@@ -10,6 +10,7 @@ extends Node3D
 const MockHomeApi = preload ("res://lib/home_apis/demo/simulated_api.gd")
 const Finger = preload ("res://lib/utils/touch/finger.gd")
 const Initiator = preload ("res://lib/utils/pointer/initiator.gd")
+const Keyboard = preload ("res://content/system/keyboard/keyboard.gd")
 
 const STATES = {
 	"switch.plug": {"state": "off", "attributes": {"friendly_name": "Plug"}},
@@ -47,6 +48,7 @@ const STATES = {
 	"update.box": {"state": "on", "attributes": {"friendly_name": "Box", "installed_version": "1.0", "latest_version": "1.1",
 		"release_summary": "Faster.", "supported_features": 5, "in_progress": false}},
 	"event.bell": {"state": "unknown", "attributes": {"friendly_name": "Bell", "event_types": ["ring"]}},
+	"date.trip": {"state": "2026-12-14", "attributes": {"friendly_name": "Trip"}},
 }
 
 var _failures := 0
@@ -85,6 +87,7 @@ func _ready():
 	await _check_readings()
 	await _check_camera_and_person()
 	await _check_lists_and_updates()
+	await _check_drums()
 
 	print("%d failures" % _failures)
 	get_tree().quit(_failures)
@@ -526,3 +529,42 @@ func _check_lists_and_updates():
 
 	for node in [list, box, bell]:
 		node.queue_free()
+
+## Flicks a drum with a finger: begins at [param from], moves to [param to] (drum-local y).
+func _flick(drum, from: float, to: float):
+	var finger = Finger.new()
+	finger.type = Finger.Type.INDEX_RIGHT
+	finger.area = Area3D.new()
+	add_child(finger.area)
+	finger.area.global_position = drum.to_global(Vector3(0, from, 0))
+	var event = EventTouch.new()
+	event.fingers.assign([finger])
+	drum._on_touch_enter(event)
+	finger.area.global_position = drum.to_global(Vector3(0, to, 0))
+	drum._on_touch_move(event)
+	drum._on_touch_leave(event)
+	finger.area.queue_free()
+
+func _check_drums():
+	var trip = await _spawn("date.trip")
+	var day = trip.drums["day"]
+	_check(day.current_label.text == "14" and day.previous_label.text == "13" and day.next_label.text == "15",
+		"date drum shows 13 / 14 / 15 (got %s / %s / %s)" % [day.previous_label.text, day.current_label.text, day.next_label.text])
+	_flick(day, day.row, day.row)
+	_check(day.current_label.text == "13", "tapping the faded day above steps to 13 (got %s)" % day.current_label.text)
+	_flick(day, 0, -day.row * 2.2)
+	_check(day.current_label.text == "15", "flicking the day up two rows rolls to 15 (got %s)" % day.current_label.text)
+	_flick(trip.drums["month"], 0, day.row * 1.2)
+	_check(trip.drums["month"].current_label.text == "Nov", "flicking the month down a row rolls back to Nov (got %s)" % trip.drums["month"].current_label.text)
+	calls.clear()
+	await get_tree().create_timer(1.0).timeout
+	var sent = calls.filter(func(call): return call[0] == "date.trip")
+	_check(not sent.is_empty() and str(sent[-1]).contains("2026-11-15"), "the date is sent once the drums rest (got %s)" % str(sent))
+	trip.queue_free()
+
+	# A widget's field opens the keyboard right below it, leaning back, its top at the field
+	var field = Transform3D(Basis(), Vector3(0, 1.4, -1))
+	var placed = Keyboard.below(field, 0.03)
+	var top = placed * Vector3(0, Keyboard.LAYOUT.size() * Keyboard.UNIT / 2, 0)
+	_check(placed.origin.y < 1.4 - 0.05 and absf(top.y - (1.4 - 0.027)) < 0.002 and absf(top.z - (-0.99)) < 0.002 and placed.basis.y.z < 0,
+		"the keyboard opens below the field, its top edge just under it (top at %s)" % top)

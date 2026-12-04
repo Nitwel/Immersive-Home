@@ -1,6 +1,6 @@
 extends Entity
 ## date / time / datetime: the value split into fields (day, month, year, hour,
-## minute), each with up/down buttons. Changes are sent once the user stops pressing.
+## minute), each a drum you flick up or down. Changes are sent once the user stops.
 ##
 ## Internally the value is kept as "wall clock" seconds: local time expressed as if
 ## it were UTC, so Time's dict helpers can be used without time zone math. For the
@@ -9,22 +9,31 @@ extends Entity
 
 const Entity = preload ("../entity.gd")
 const UI = preload ("../entity_ui.gd")
+const DrumScript = preload ("res://content/ui/components/drum/drum.gd")
 
 const SEND_DELAY = 0.8
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 const DAY = 86400
 
-## [field, column width, separator drawn after it]
+## [field, drum width, separator drawn after it]
 const LAYOUTS = {
-	"date": [["day", 0.04, ""], ["month", 0.055, ""], ["year", 0.07, ""]],
+	"date": [["day", 0.036, ""], ["month", 0.056, ""], ["year", 0.066, ""]],
 	"time": [["hour", 0.04, ":"], ["minute", 0.04, ""]],
-	"datetime": [["day", 0.04, ""], ["month", 0.055, ""], ["year", 0.07, ""], ["hour", 0.04, ":"], ["minute", 0.04, ""]],
+	"datetime": [["day", 0.036, ""], ["month", 0.056, ""], ["year", 0.066, ""], ["hour", 0.04, ":"], ["minute", 0.04, ""]],
 }
+const PAD = 0.014
+## Height of a drum's row; a drum is three rows high
+const ROW = 0.032
+const GAP = 0.005
+const SEPARATOR = 0.012
+## Between the year and the hour in datetime mode
+const DATE_TIME_GAP = 0.016
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 
 var mode := "date"
 var name_label: Label3D
-var field_labels := {}
-var buttons: Array[Button3D] = []
+var relation_label: Label3D
+var drums := {}
 var send_timer := Timer.new()
 
 ## Wall clock seconds, or null when the state is unknown/unavailable.
@@ -51,41 +60,48 @@ func _ready():
 		set_state(new_state)
 	)
 
+## A drum per field, like the wheels of a combination lock: flick it up or down, or
+## tap a faded neighbour. The name on top and how far away the value is beneath.
 func _build():
 	var layout = LAYOUTS[mode]
-	var gap = 0.01
-	var date_time_gap = 0.025 # between the year and the hour in datetime mode
 	var content_width = 0.0
 	for i in layout.size():
-		content_width += layout[i][1] + (gap if i < layout.size() - 1 else 0.0)
+		content_width += layout[i][1] + (SEPARATOR if layout[i][2] != "" else (GAP if i < layout.size() - 1 else 0.0))
 	if mode == "datetime":
-		content_width += date_time_gap
-	var width = max(content_width + 0.03, 0.16)
-	var height = 0.15
+		content_width += DATE_TIME_GAP
+	var width = maxf(content_width + PAD * 2, 0.2)
+	var height = PAD * 2 + 0.026 + ROW * 3 + 0.008 + 0.018
+	var top = height / 2
 
 	UI.card(self, Vector2(width, height))
-	name_label = UI.label(self, entity_id, 20, Vector3(-width / 2 + 0.012, height / 2 - 0.016, 0))
+	name_label = UI.label(self, entity_id, 14, Vector3(-width / 2 + PAD, top - PAD - 0.009, 0))
+	name_label.font = UI.CaptionFont
+	relation_label = UI.label(self, "", 11, Vector3(0, -top + PAD + 0.007, 0), HORIZONTAL_ALIGNMENT_CENTER)
+	relation_label.modulate = UI.MUTED_COLOR
 
+	var drum_y = top - PAD - 0.026 - ROW * 1.5
 	var x = -content_width / 2
 	for i in layout.size():
 		var field = layout[i][0]
 		var column = layout[i][1]
-		var center = x + column / 2
-		var up = UI.icon_button(self, "keyboard_arrow_up", Vector3(center, 0.032, 0), 0.03, true)
-		var down = UI.icon_button(self, "keyboard_arrow_down", Vector3(center, -0.052, 0), 0.03, true)
-		up.on_button_down.connect(func(): _step(field, 1))
-		down.on_button_down.connect(func(): _step(field, -1))
-		buttons.append_array([up, down])
-		field_labels[field] = UI.label(self, "–", 30, Vector3(center, -0.01, 0), HORIZONTAL_ALIGNMENT_CENTER)
+		var drum = DrumScript.new()
+		drum.width = column
+		drum.row = ROW
+		drum.position = Vector3(x + column / 2, drum_y, 0.0005)
+		add_child(drum)
+		drum.stepped.connect(func(direction): _step(field, direction))
+		drums[field] = drum
 
 		x += column
 		if layout[i][2] != "":
-			UI.label(self, layout[i][2], 30, Vector3(x + gap / 2, -0.01, 0), HORIZONTAL_ALIGNMENT_CENTER)
-		if i < layout.size() - 1:
-			x += gap
+			var separator = UI.label(self, layout[i][2], 24, Vector3(x + SEPARATOR / 2, drum_y, 0), HORIZONTAL_ALIGNMENT_CENTER)
+			separator.font = UI.CaptionFont
+			separator.modulate = UI.MUTED_COLOR
+			x += SEPARATOR
+		elif i < layout.size() - 1:
+			x += GAP
 		if field == "year" and mode == "datetime":
-			x += date_time_gap
-
+			x += DATE_TIME_GAP
 func set_state(state_info):
 	if state_info == null:
 		return
@@ -93,11 +109,11 @@ func set_state(state_info):
 	var state = str(state_info["state"])
 	var attributes = UI.attributes_of(state_info)
 
-	name_label.text = UI.entity_name(entity_id, attributes)
+	UI.fit_label(name_label, UI.entity_name(entity_id, attributes), 0.2 - PAD * 2)
 	# "unknown" means never set: still editable (the first press starts from now).
 	available = state != "unavailable"
-	for button in buttons:
-		button.disabled = not available
+	for field in drums:
+		drums[field].disabled = not available
 
 	# Keep the value the user is still adjusting.
 	if send_timer.is_stopped():
@@ -106,18 +122,42 @@ func set_state(state_info):
 
 func _update_labels():
 	if value == null:
-		for field in field_labels:
-			field_labels[field].text = "–"
+		for field in drums:
+			drums[field].show_values("", "–", "")
+		relation_label.text = "Not set" if available else "Unavailable"
 		return
 
-	var d = Time.get_datetime_dict_from_unix_time(value)
-	var texts = {
-		"day": "%02d" % d.day, "month": MONTHS[d.month - 1], "year": str(d.year),
-		"hour": "%02d" % d.hour, "minute": "%02d" % d.minute,
-	}
-	for field in field_labels:
-		field_labels[field].text = texts[field]
+	for field in drums:
+		drums[field].show_values(_field_text(field, _shifted(value, field, -1)),
+			_field_text(field, value), _field_text(field, _shifted(value, field, 1)))
+	relation_label.text = _relation()
 
+func _field_text(field: String, at: int) -> String:
+	var d = Time.get_datetime_dict_from_unix_time(at)
+	match field:
+		"day": return "%02d" % d.day
+		"month": return MONTHS[d.month - 1]
+		"year": return str(d.year)
+		"hour": return "%02d" % d.hour
+		_: return "%02d" % d.minute
+## How far away the value is: "Saturday · in 99 days", "in 6 h 12 min", "3 days ago".
+func _relation() -> String:
+	var now = _now_wall_clock()
+	if mode == "time":
+		var ahead = posmod(value - posmod(now, DAY), DAY)
+		return "now" if ahead < 60 else "in " + UI.format_duration(ahead)
+	var d = Time.get_datetime_dict_from_unix_time(value)
+	var days = floori(value / float(DAY)) - floori(now / float(DAY))
+	var when: String
+	match days:
+		0: when = "today"
+		1: when = "tomorrow"
+		-1: when = "yesterday"
+		_: when = ("in %d days" % days) if days > 0 else ("%d days ago" % -days)
+	if mode == "datetime" and absi(days) <= 1:
+		var delta = value - now
+		when = ("in " + UI.format_duration(delta)) if delta > 0 else (UI.format_duration(-delta) + " ago")
+	return "%s · %s" % [WEEKDAYS[d.weekday], when]
 func _step(field: String, direction: int):
 	if not available:
 		return
@@ -127,13 +167,20 @@ func _step(field: String, direction: int):
 			value = posmod(value, DAY)
 		elif mode == "date":
 			value -= posmod(value, DAY)
+	value = _shifted(value, field, direction)
+	_update_labels()
+	send_timer.start()
 
+## [param from] with one field moved a step. A time wraps, 23:59 + 1 minute is 00:00,
+## instead of changing the day.
+func _shifted(from: int, field: String, direction: int) -> int:
+	var to = from
 	match field:
-		"minute": value += 60 * direction
-		"hour": value += 3600 * direction
-		"day": value += DAY * direction
+		"minute": to += 60 * direction
+		"hour": to += 3600 * direction
+		"day": to += DAY * direction
 		"month", "year":
-			var d = Time.get_datetime_dict_from_unix_time(value)
+			var d = Time.get_datetime_dict_from_unix_time(from)
 			if field == "month":
 				var month = d.month - 1 + direction
 				d.year += floori(month / 12.0)
@@ -141,14 +188,8 @@ func _step(field: String, direction: int):
 			else:
 				d.year += direction
 			d.day = min(d.day, _days_in_month(d.year, d.month))
-			value = Time.get_unix_time_from_datetime_dict(d)
-
-	if mode == "time":
-		value = posmod(value, DAY) # 23:59 + 1 minute wraps to 00:00 instead of changing the day
-
-	_update_labels()
-	send_timer.start()
-
+			to = Time.get_unix_time_from_datetime_dict(d)
+	return posmod(to, DAY) if mode == "time" else to
 func _send():
 	if value == null:
 		return

@@ -267,6 +267,10 @@ static func value_text(entity_id: String, state_info) -> String:
 			"update":
 				if state_of(state_info) == "on":
 					return "Install"
+			"zone":
+				var count = state_of(state_info)
+				if count.is_valid_int():
+					return "%s %s" % [count, "person" if int(count) == 1 else "people"]
 	if domain_of(entity_id) == "sensor":
 		var state = state_of(state_info)
 		if state.is_valid_float() && !state.is_valid_int():
@@ -532,6 +536,9 @@ static func orb_look(entity_id: String, state_info) -> Dictionary:
 		"calendar":
 			if state == "on":
 				lit.call(ON_COLOR)
+		"zone":
+			if state.is_valid_int() and int(state) > 0:
+				lit.call(SAFE_COLOR if entity_id == "zone.home" else COOL_COLOR)
 		"todo":
 			if state.is_valid_int() and int(state) > 0:
 				lit.call(ON_COLOR)
