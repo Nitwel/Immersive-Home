@@ -7,14 +7,13 @@ Manages the connection to the home automation system and provides a unified inte
 
 ## Properties
 
-| Name                                           | Type                                                                         | Default |
-| ---------------------------------------------- | ---------------------------------------------------------------------------- | ------- |
-| [_synced_floor_plan](#prop--synced-floor-plan) | [String](https://docs.godotengine.org/en/stable/classes/class_string.html)   | `""`    |
-| [api](#prop-api)                               | [Node](https://docs.godotengine.org/en/stable/classes/class_node.html)       |         |
-| [api_type](#prop-api-type)                     | [String](https://docs.godotengine.org/en/stable/classes/class_string.html)   | `""`    |
-| [floor_plan_timer](#prop-floor-plan-timer)     | [Timer](https://docs.godotengine.org/en/stable/classes/class_timer.html)     |         |
-| [groups](#prop-groups)                         | [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html) |         |
-| [reconnect_timer](#prop-reconnect-timer)       | [Timer](https://docs.godotengine.org/en/stable/classes/class_timer.html)     |         |
+| Name                                     | Type                                                                         | Default |
+| ---------------------------------------- | ---------------------------------------------------------------------------- | ------- |
+| [api](#prop-api)                         | [Node](https://docs.godotengine.org/en/stable/classes/class_node.html)       |         |
+| [api_type](#prop-api-type)               | [String](https://docs.godotengine.org/en/stable/classes/class_string.html)   | `""`    |
+| [groups](#prop-groups)                   | [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html) |         |
+| [house_sync](#prop-house-sync)           | [HouseSync](/reference/lib--home_apis--house_sync.html)                      |         |
+| [reconnect_timer](#prop-reconnect-timer) | [Timer](https://docs.godotengine.org/en/stable/classes/class_timer.html)     |         |
 
 ## Methods
 
@@ -26,9 +25,11 @@ Manages the connection to the home automation system and provides a unified inte
 | [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html)       | [_on_integration_ready](#-on-integration-ready) (  )                                                                                                                                                                                                                                                                                                                                             |
 | void                                                                               | [_ready](#-ready) (  )                                                                                                                                                                                                                                                                                                                                                                           |
 | [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html)       | [_use_house_of](#-use-house-of) ( type: [String](https://docs.godotengine.org/en/stable/classes/class_string.html) )                                                                                                                                                                                                                                                                             |
+| [Array](https://docs.godotengine.org/en/stable/classes/class_array.html)           | [get_calendar_events](#get-calendar-events) ( entity_id: [String](https://docs.godotengine.org/en/stable/classes/class_string.html), start: [String](https://docs.godotengine.org/en/stable/classes/class_string.html), end: [String](https://docs.godotengine.org/en/stable/classes/class_string.html) )                                                                                        |
 | [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html)       | [get_device](#get-device) ( id: [String](https://docs.godotengine.org/en/stable/classes/class_string.html) )                                                                                                                                                                                                                                                                                     |
 | [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html)       | [get_devices](#get-devices) (  )                                                                                                                                                                                                                                                                                                                                                                 |
 | [Array](https://docs.godotengine.org/en/stable/classes/class_array.html)           | [get_entity_ids](#get-entity-ids) ( domains: [Array](https://docs.godotengine.org/en/stable/classes/class_array.html) )                                                                                                                                                                                                                                                                          |
+| [Array](https://docs.godotengine.org/en/stable/classes/class_array.html)           | [get_forecast](#get-forecast) ( entity_id: [String](https://docs.godotengine.org/en/stable/classes/class_string.html), type: [String](https://docs.godotengine.org/en/stable/classes/class_string.html) )                                                                                                                                                                                        |
 | [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html)       | [get_history](#get-history) ( entity_id: [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html), start: [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html), interval: [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html), end: [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html) = `null` ) |
 | [String](https://docs.godotengine.org/en/stable/classes/class_string.html)         | [get_http_url](#get-http-url) (  )                                                                                                                                                                                                                                                                                                                                                               |
 | [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html)       | [get_state](#get-state) ( entity: [String](https://docs.godotengine.org/en/stable/classes/class_string.html) )                                                                                                                                                                                                                                                                                   |
@@ -43,7 +44,7 @@ Manages the connection to the home automation system and provides a unified inte
 | [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html)       | [start_adapter](#start-adapter) ( type: [String](https://docs.godotengine.org/en/stable/classes/class_string.html), url: [String](https://docs.godotengine.org/en/stable/classes/class_string.html), token: [String](https://docs.godotengine.org/en/stable/classes/class_string.html) )                                                                                                         |
 | [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html)       | [start_demo](#start-demo) (  )                                                                                                                                                                                                                                                                                                                                                                   |
 | [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html)       | [stop_demo](#stop-demo) (  )                                                                                                                                                                                                                                                                                                                                                                     |
-| void                                                                               | [sync_floor_plan](#sync-floor-plan) (  )                                                                                                                                                                                                                                                                                                                                                         |
+| [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html)       | [subscribe_tracking](#subscribe-tracking) ( callback: [Callable](https://docs.godotengine.org/en/stable/classes/class_callable.html) )                                                                                                                                                                                                                                                           |
 | [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html)       | [unwatch_owner](#unwatch-owner) ( target: [Object](https://docs.godotengine.org/en/stable/classes/class_object.html) )                                                                                                                                                                                                                                                                           |
 | void                                                                               | [update_room](#update-room) ( room: [String](https://docs.godotengine.org/en/stable/classes/class_string.html) )                                                                                                                                                                                                                                                                                 |
 | [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html)       | [watch_state](#watch-state) ( entity: [String](https://docs.godotengine.org/en/stable/classes/class_string.html), callback: [Callable](https://docs.godotengine.org/en/stable/classes/class_callable.html) )                                                                                                                                                                                     |
@@ -57,6 +58,10 @@ Emitted when the connection to the home automation system is established
 ### on_disconnect ( ) {#on-disconnect}
 
 Emitted when the connection to the home automation system is lost
+
+### on_integration_ready ( ) {#on-integration-ready}
+
+Emitted when the Immersive Home integration is ready after connecting: its subscriptions (floor plan, tracked devices) can be used.
 
 ## Constants
 
@@ -72,19 +77,15 @@ No description provided yet.
 
 No description provided yet.
 
-### FLOOR_PLAN_SYNC_DELAY = `2.0` {#const-FLOOR-PLAN-SYNC-DELAY}
-
-Seconds to wait after the house changed before syncing the floor plan, moving things around saves the house many times in a row.
-
-### FloorPlan = `<Object>` {#const-FloorPlan}
-
-No description provided yet.
-
 ### HassWebSocket = `<Object>` {#const-HassWebSocket}
 
 No description provided yet.
 
 ### HouseStore = `<Object>` {#const-HouseStore}
+
+No description provided yet.
+
+### HouseSync = `<Object>` {#const-HouseSync}
 
 No description provided yet.
 
@@ -98,10 +99,6 @@ No description provided yet.
 
 ## Property Descriptions
 
-### _synced_floor_plan: [String](https://docs.godotengine.org/en/stable/classes/class_string.html) {#prop--synced-floor-plan}
-
-JSON of the floor plan Home Assistant last stored, to skip unchanged syncs
-
 ### api: [Node](https://docs.godotengine.org/en/stable/classes/class_node.html) {#prop-api}
 
 The current home automation system adapter
@@ -110,13 +107,13 @@ The current home automation system adapter
 
 Type of the current adapter, a key of `apis`
 
-### floor_plan_timer: [Timer](https://docs.godotengine.org/en/stable/classes/class_timer.html) {#prop-floor-plan-timer}
-
-No description provided yet.
-
 ### groups: [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html) {#prop-groups}
 
 No description provided yet.
+
+### house_sync: [HouseSync](/reference/lib--home_apis--house_sync.html) {#prop-house-sync}
+
+Keeps the house in sync with the one shared in the home automation system
 
 ### reconnect_timer: [Timer](https://docs.godotengine.org/en/stable/classes/class_timer.html) {#prop-reconnect-timer}
 
@@ -138,7 +135,7 @@ No description provided yet.
 
 ### _on_integration_ready ( ) -> [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html) {#-on-integration-ready}
 
-A fresh connection: push the floor plan even if it didn't change, Home Assistant may have lost it or another headset may have replaced it in the meantime.
+The integration stores the shared house, sync with it.
 
 ### _ready ( ) -> void {#-ready}
 
@@ -147,6 +144,10 @@ No description provided yet.
 ### _use_house_of (type: [String](https://docs.godotengine.org/en/stable/classes/class_string.html)  ) -> [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html) {#-use-house-of}
 
 The demo mode keeps its own house, so it never changes the real one.
+
+### get_calendar_events (entity_id: [String](https://docs.godotengine.org/en/stable/classes/class_string.html) , start: [String](https://docs.godotengine.org/en/stable/classes/class_string.html) , end: [String](https://docs.godotengine.org/en/stable/classes/class_string.html)  ) -> [Array](https://docs.godotengine.org/en/stable/classes/class_array.html) {#get-calendar-events}
+
+Events of a calendar between `start` and `end` (ISO times): [{summary, start, end, location?}]. Empty when the adapter can't list them.
 
 ### get_device (id: [String](https://docs.godotengine.org/en/stable/classes/class_string.html)  ) -> [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html) {#get-device}
 
@@ -159,6 +160,10 @@ Get a list of all devices
 ### get_entity_ids (domains: [Array](https://docs.godotengine.org/en/stable/classes/class_array.html)  ) -> [Array](https://docs.godotengine.org/en/stable/classes/class_array.html) {#get-entity-ids}
 
 Ids of all entities in `domains`, e.g. ["person", "device_tracker"].
+
+### get_forecast (entity_id: [String](https://docs.godotengine.org/en/stable/classes/class_string.html) , type: [String](https://docs.godotengine.org/en/stable/classes/class_string.html)  ) -> [Array](https://docs.godotengine.org/en/stable/classes/class_array.html) {#get-forecast}
+
+The forecast of a weather entity, `type` "hourly" or "daily", oldest first: [{datetime, condition, temperature, templow?, precipitation_probability?}]. Empty when the adapter or the weather service has none.
 
 ### get_history (entity_id: [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html) , start: [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html) , interval: [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html) , end: [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html) = `null`  ) -> [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html) {#get-history}
 
@@ -216,9 +221,9 @@ Starts the demo mode with a freshly built demo apartment around the user. It's r
 
 Leaves the demo mode and connects to the home automation system in the settings.
 
-### sync_floor_plan ( ) -> void {#sync-floor-plan}
+### subscribe_tracking (callback: [Callable](https://docs.godotengine.org/en/stable/classes/class_callable.html)  ) -> [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html) {#subscribe-tracking}
 
-Sends the floor plan of the house (rooms, doors and the placed entities) to the home automation system, if it has an integration that stores it. Does nothing if the floor plan didn't change since the last sync.
+Calls `callback` with where the tracked phones and watches are, as the integration locates them (custom_components/immersive_home/tracking.py), now and on every change: {targets: {device id: {name, position: [x, z], radius, room, rooms}}, updated_at}, positions in the floor plan's house frame. Returns a function that ends the subscription, or null when the adapter has no integration.
 
 ### unwatch_owner (target: [Object](https://docs.godotengine.org/en/stable/classes/class_object.html)  ) -> [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html) {#unwatch-owner}
 

@@ -86,7 +86,7 @@ jobs:
             echo "prerelease=$prerelease"
           } >> "$GITHUB_OUTPUT"
 
-  # Packages the Home Assistant integration for HACS (see hacs.json, zip_release)
+  # Packages the Home Assistant integration for the Marketplace (see hacs.json, zip_release)
   package_integration:
     needs: version
     runs-on: ubuntu-latest
@@ -100,11 +100,11 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           cd custom_components/immersive_home
 
-          # HACS shows the release tag, keep the integration's own version in sync with it
+          # The Marketplace shows the release tag, keep the integration's own version in sync with it
           jq --arg version "$version" '.version = $version' manifest.json > manifest.tmp
           mv manifest.tmp manifest.json
 
-          # HACS extracts the zip into custom_components/immersive_home, so the files go in the root
+          # The Marketplace extracts the zip into custom_components/immersive_home, so the files go in the root
           zip -r "$GITHUB_WORKSPACE/Integration.zip" . -x "__pycache__/*" "*/__pycache__/*" "*.pyc"
           unzip -l "$GITHUB_WORKSPACE/Integration.zip"
 
@@ -205,7 +205,7 @@ jobs:
           omitBodyDuringUpdate: true
           omitNameDuringUpdate: true
           # Alpha, beta and rc tags become pre-releases: not "Latest" on GitHub, and only
-          # offered in HACS to users who enabled beta versions
+          # offered in the Marketplace to users who enabled beta versions
           prerelease: ${{ needs.version.outputs.prerelease }}
           # Added "/*" at the end is glob pattern match for this action
           artifacts: ${{ steps.export.outputs.archive_directory }}/*,${{ runner.temp }}/integration/Integration.zip

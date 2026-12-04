@@ -16,7 +16,7 @@ Immersive Home is project to bring Smart Home and Mixed Reality technologies tog
 	<img height="32" src="app/assets/badges/meta.png" alt="Badge linking to Meta App Lab" />
 </a>
 
-<a href="https://github.com/Nitwel/Immersive-Home/releases/latest/download/Android.zip" target="_blank" style="text-decoration: none !important">
+<a href="https://github.com/Nitwel/Immersive-Home/releases/latest/download/AndroidProduction.zip" target="_blank" style="text-decoration: none !important">
 	<img height="32" src="app/assets/badges/github.png" alt="Badge linking to GitHub" />
 </a>
 
@@ -35,12 +35,17 @@ For developers: [https://docs.immersive-home.org/development/](https://docs.imme
 
 ## Home Assistant Integration
 
-The Immersive Home app works with Home Assistant on its own. The optional integration adds a room sensor for every headset, syncs the floor plan you set up in the headset to Home Assistant, and ships two floor plan dashboard cards. It needs Home Assistant 2024.7 or newer.
+The Immersive Home app works with Home Assistant on its own. The optional integration adds a room sensor for every headset, shares your home between headsets, locates phones and watches room by room with Bermuda BLE and mmWave sensors, adds zones you draw on the floor plan, and ships two floor plan dashboard cards. It needs Home Assistant 2024.7 or newer.
 
 ### Installation
 
-1. Open HACS in Home Assistant, search for **Immersive Home** and download it.
-   Or download [Integration.zip](https://github.com/Nitwel/Immersive-Home/releases/latest/download/Integration.zip) and extract it into `custom_components/immersive_home`.
+[![Open your Home Assistant instance and show Immersive Home in the Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=Nitwel&repository=Immersive-Home&category=integration)
+
+Or go to **Settings → Marketplace** in Home Assistant (2026.11 or newer), search for **Immersive Home**, select **Install** and confirm the setup.
+
+Without the Marketplace:
+
+1. Download [Integration.zip](https://github.com/Nitwel/Immersive-Home/releases/latest/download/Integration.zip) and extract it into `custom_components/immersive_home`, or download Immersive Home with HACS on Home Assistant 2026.10 or older.
 2. Restart Home Assistant.
 3. Go to **Settings → Devices & services**, click **Add integration**, search for **Immersive Home** and confirm. This only has to be done once.
 
@@ -48,9 +53,12 @@ The Immersive Home app works with Home Assistant on its own. The optional integr
 
 - **Headsets:** start the app and connect it to Home Assistant. Each headset adds itself as its own device under **Settings → Devices & services → Immersive Home**, you don't add headsets by hand.
 - **Room sensor:** every headset gets a **Room** sensor with the name of the room it is in, for automations based on where you are in your home.
+- **Shared home:** your rooms, doors and placed devices are stored in Home Assistant, so every headset shows the same home.
+- **Locating phones and watches:** with [Bermuda BLE](https://github.com/agittins/bermuda), every tracked device gets a room sensor, and every room and zone gets occupancy and people sensors.
+- **Dashboard:** a sidebar dashboard for administrators to draw zones, set the rooms' areas, place scanners, calibrate the tracking and see a heatmap.
 - **Floor plan cards:** when you save rooms, doors or placed devices in the app, the floor plan is sent to Home Assistant. Two cards show it with the live state of your devices, a 2D floor plan (`custom:immersive-home-floor-plan-card`) and a 3D dollhouse (`custom:immersive-home-floor-plan-3d-card`). They load automatically, add them from the card picker in the dashboard editor. Both have a visual editor.
 
-All options and details: [docs.immersive-home.org/vendor-integration/home-assistant](https://docs.immersive-home.org/vendor-integration/home-assistant.html)
+All options and details: [docs.immersive-home.org/home-assistant](https://docs.immersive-home.org/home-assistant/)
 
 
 ## Features
@@ -59,7 +67,7 @@ All options and details: [docs.immersive-home.org/vendor-integration/home-assist
 - **Live overview over your smart home**
 - **Build in Voice Assistant for more control**
 - **Map View with a live dollhouse of your house and everyone's positions**
-- **Support for 40 Home Assistant entity domains**
+- **Support for 42 Home Assistant entity domains**
 - **Floor plan sync with 2D and 3D floor plan cards for Home Assistant**
 - **Natural interactions with hands**
 - **Advanced automations based on position in room**

@@ -24,6 +24,10 @@ export default {
             text: 'General',
             items: [
                 {
+                    text: 'Controllers',
+                    link: '/getting-started/controllers'
+                },
+                {
                     text: 'Hand Tracking',
                     link: '/getting-started/hand-tracking'
                 },
@@ -42,15 +46,55 @@ export default {
                 {
                     text: 'Demo Mode',
                     link: '/getting-started/demo-mode'
+                },
+                {
+                    text: 'Settings',
+                    link: '/getting-started/settings'
+                },
+                {
+                    text: 'Troubleshooting',
+                    link: '/getting-started/troubleshooting'
                 }
             ]
         },
         {
-            text: 'Smart Home Integration',
+            text: 'Home Assistant',
             items: [
                 {
-                    text: 'Home Assistant',
-                    link: '/vendor-integration/home-assistant'
+                    text: 'Overview',
+                    link: '/home-assistant/'
+                },
+                {
+                    text: 'Installation',
+                    link: '/home-assistant/installation'
+                },
+                {
+                    text: 'Headset Entities',
+                    link: '/home-assistant/headset-entities'
+                },
+                {
+                    text: 'Rooms and Areas',
+                    link: '/home-assistant/rooms-and-areas'
+                },
+                {
+                    text: 'Zones',
+                    link: '/home-assistant/zones'
+                },
+                {
+                    text: 'Dashboard',
+                    link: '/home-assistant/dashboard'
+                },
+                {
+                    text: 'Shared Home',
+                    link: '/home-assistant/shared-home'
+                },
+                {
+                    text: 'Floor Plan Cards',
+                    link: '/home-assistant/floor-plan-cards'
+                },
+                {
+                    text: 'Diagnostics',
+                    link: '/home-assistant/diagnostics'
                 },
             ]
         }
@@ -72,8 +116,28 @@ export default {
                     link: '/development/building'
                 },
                 {
+                    text: 'Releasing',
+                    link: '/development/releasing'
+                },
+                {
+                    text: 'Writing Documentation',
+                    link: '/development/docs'
+                },
+                {
+                    text: 'Adding an Entity Widget',
+                    link: '/development/entity-widgets'
+                },
+                {
                     text: 'Systems',
                     items: [
+                        {
+                            text: 'House and Store',
+                            link: '/development/house-and-store'
+                        },
+                        {
+                            text: 'Home Assistant Integration',
+                            link: '/development/integration'
+                        },
                         {
                             text: 'Home API',
                             link: '/development/home-api'

@@ -29,15 +29,19 @@ Pinch the [Map View](/getting-started/map-view) with both hands and pull them ap
 
 The menu can be opened and closed by pressing index and thumb finger together while pointing both fingers in the direction of your headset.
 
-![Index and Thumb finger pressed together](https://login.immersive-home.org/assets/201b909e-7fff-49f4-8426-00b007b904f1)
+You can also press the menu button on your left palm, see below.
 
 ### Palm quick actions
 
-Turn your left palm towards your face to show the quick action buttons above it:
+Turn your left palm towards your face to show the quick action buttons on it:
+
+![The Map, Microphone and Menu buttons on the left palm](/img/palm-quick-actions.webp)
 
 - **Map:** opens or closes the [Map View](/getting-started/map-view).
-- **Temperature:** turns the temperature map on or off.
-- **Humidity:** turns the humidity map on or off.
+- **Microphone:** asks the voice assistant something without saying the wake word. It only shows while the [voice assistant](/getting-started/voice-assistant) is turned on.
+- **Menu:** opens or closes the menu.
+
+The temperature and humidity maps are turned on in the Map View's panel, see [Temperature and Humidity Maps](/getting-started/map-view#temperature-and-humidity-maps).
 
 ### Widget settings
 

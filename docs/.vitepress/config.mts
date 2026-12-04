@@ -4,7 +4,7 @@ import sidebar from './data/sidebar'
 // https://vitepress.dev/reference/site-config
 export default defineConfig({
   title: "Immersive Home",
-  description: "A VitePress Site",
+  description: "Documentation for Immersive Home, the mixed reality app to control your Home Assistant smart home on Meta Quest.",
   themeConfig: {
     siteTitle: false,
     logo: {

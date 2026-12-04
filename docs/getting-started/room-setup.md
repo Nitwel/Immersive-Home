@@ -12,7 +12,7 @@ The video was recorded with an older version of the app. The steps are the same,
 
 In order to be able to add entities into your virtual home, you have to configure the rooms first. Otherwise you will get the message "Entities can only be placed inside a room".
 
-The Room Setup panel is the second button in the menu's side bar (the cube icon), right below **Widgets**. It has three tabs:
+The Room Setup panel is the third button in the menu's side bar (the cube icon), right below **Widgets**. It has three tabs:
 
 - **Overview**: a floor plan of your home with the number of rooms and doors, and the [reference](#reference-point) that keeps your rooms lined up with your real home.
 - **Rooms**: add, edit, rename and delete rooms.
@@ -20,7 +20,7 @@ The Room Setup panel is the second button in the menu's side bar (the cube icon)
 
 Each tab shows the floor plan on the left, in the same colours the rooms have in the [Map View](/getting-started/map-view). The actions for the selected room or door are on the right.
 
-![The Overview tab of the Room Setup panel: the floor plan, the number of rooms and doors, and the reference buttons](/img/room-setup-overview.webp)
+![The menu in a kitchen with the Room Setup panel open on the Overview tab: the floor plan, the number of rooms and doors, and the reference buttons](/img/room-setup-overview.webp)
 
 ## Adding a Room
 
@@ -30,14 +30,14 @@ Each tab shows the floor plan on the left, in the same colours the rooms have in
 4. Click on **Add room**.
 5. Click in a corner on the floor to add the initial corner.
 
-![Corner of Room](/img/room-setup-3.png)
+![A room corner being set: a cyan line runs from the floor corner up to the ceiling](/img/room-setup-3.webp)
 
 6. Adjust the height of the room by moving the upper circle until it matches the height of the room.
 7. Click on another corner on the ceiling to add the second corner.
 8. Continue adding corners to the ceiling until the room is fully enclosed.
 9. Click on **Save** to save the room.
 
-![Room fully configured](/img/room-setup-4.png)
+![A fully configured room: cyan lines trace the walls along the ceiling](/img/room-setup-4.webp)
 
 ::: tip Use the room you scanned on your Quest
 While a room is being edited, the **Sync from Quest** button takes the walls and the height from the room your Quest has scanned (its space setup), so you don't have to click every corner by hand.
@@ -56,7 +56,7 @@ Tap a room on the floor plan to select it. The selected room gets an outline in 
 
 ## Adding Doors
 
-Doors are shown as openings in the walls in the [Map View](/getting-started/map-view) and on the [floor plan cards](/vendor-integration/home-assistant#floor-plan-cards) in Home Assistant.
+Doors are shown as openings in the walls in the [Map View](/getting-started/map-view) and on the [floor plan cards](/home-assistant/floor-plan-cards) in Home Assistant.
 
 1. Open the **Doors** tab.
 2. Click on **Add door**.
@@ -65,7 +65,7 @@ Doors are shown as openings in the walls in the [Map View](/getting-started/map-
 
 Tap a door on the floor plan to select, edit or delete it.
 
-![The Doors tab with the door between the living room and the bedroom selected](/img/room-setup-doors.webp)
+![The Doors tab with the door between the living room and the kitchen selected](/img/room-setup-doors.webp)
 
 ## Reference Point
 
@@ -86,7 +86,7 @@ Small differences (under 1 cm or 0.5°) are ignored, and nothing is moved while 
 
 The result should look something like this:
 
-![Reference Point next to Image](/img/reference-point.png)
+![The reference set along the bottom edge of a picture on the wall](/img/reference-point.webp)
 
 ### Fixing the alignment by hand
 
@@ -109,4 +109,4 @@ Only the linked QR code is accepted, and each scan averages several detections f
 
 ### Using more than one headset
 
-With the [Home Assistant integration](/vendor-integration/home-assistant#shared-home), your home is stored in Home Assistant and every headset connected to it loads the same home. The reference and the linked QR code are shared too. A headset that loads the home for the first time has to line it up once: scan the linked QR code, which is the quickest way, or use **Fix** and move the reference to its spot in your real home.
+With the [Home Assistant integration](/home-assistant/shared-home), your home is stored in Home Assistant and every headset connected to it loads the same home. The reference and the linked QR code are shared too. A headset that loads the home for the first time has to line it up once: scan the linked QR code, which is the quickest way, or use **Fix** and move the reference to its spot in your real home.

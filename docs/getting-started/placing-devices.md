@@ -4,7 +4,7 @@ Once your [rooms are set up](/getting-started/room-setup), you can place widgets
 
 ## The Widgets Panel
 
-Open the menu. It opens on the **Widgets** panel (the first button in the side bar).
+Open the menu. It opens on the **Widgets** panel, titled **Devices** (the second button in the side bar, below the map button).
 
 - **Room chips** at the top are built from your Home Assistant areas, plus **All** and **No room**. The panel opens on the room you are standing in.
 - The **device list** shows each device with its type, the number of entities you can place, and a live on/off dot for lights, switches and media players.
@@ -13,7 +13,7 @@ Open the menu. It opens on the **Widgets** panel (the first button in the side b
 
 Devices without any entity the app can show are hidden.
 
-![The Widgets panel with the Living Room selected, its devices on the left and the ceiling light's entity, already placed, on the right](/img/widgets-panel.webp)
+![The menu in a kitchen with the Widgets panel open: the Kitchen room chip selected, the kitchen's devices on the left, and the entities of a plant sensor, all placed, on the right](/img/widgets-panel.webp)
 
 ## Placing an Entity
 
@@ -28,6 +28,8 @@ Entities can only be placed inside a room.
 
 Press **Place device** on a device to place it as one device card with all its entities. The card shows more when you point at it or come close:
 
+![A smart plug's device card three ways: a glowing orb with its power from across the room, a ring with its power and energy when pointed at, and a panel with switches and readings within reach](/img/device-card-stages.webp)
+
 - **From across the room** it is an orb with the device's icon and one value, such as the power it draws. The orb tells the state by its shape:
   - While the device is on, it glows in the device's colour, for example a light in its own colour or a heating thermostat in orange.
   - While off, it is a hollow ring; while unavailable, a dashed one.
@@ -37,21 +39,33 @@ Press **Place device** on a device to place it as one device card with all its e
   - A device with an update waiting gets a small green badge. A doorbell or button sends ripples out of its orb when it fires. A calendar shows what's on now or next, a to-do list how much is left.
   - Weather shows the weather as its icon with the temperature beneath. Air quality is a leaf in the colour of its band. A door or motion sensor says what it means, like Open or Clear.
 
+  ![Orbs of a coloured light, a switch that is off, an unavailable device, an unlocked and a locked lock, a heating thermostat, a running timer, a playing speaker, a turning fan and a vacuum in error](/img/device-card-orbs.webp)
+
   Press the orb to turn the device on or off. Hold it to bring the card in front of you.
 - **When you point at it**, a ring of bubbles opens around the orb, one per entity. Pressing a bubble does that entity's main action: turn it on or off, play or pause, open or close. Something with a value to set is a small knob: a light's brightness, a speaker's volume, a fan's speed, a blind's position, a thermostat's target temperature or a number. Point at it, hold the trigger and roll your wrist to turn it, one click per step, like turning a knob up close. A press without turning does the main action. Locks and alarms have no shortcut, so they can't be opened by accident from across the room. A sensor shows the last three hours as a line under the ring, with how much it changed in the last hour. Weather shows today's high and low and when the rain starts. A person shows the room or zone they're in and since when. A camera's picture grows and goes live, with when motion was last seen. An update waiting shows its versions and becomes an Install bubble. A calendar shows the rest of today, a to-do list its next items.
 - **Within arm's reach** it becomes a panel to touch: push buttons, sliders for brightness, position or volume, and readings as tiles. Press an entity's name to open its full widget next to the card. The device's settings and diagnostics, such as firmware or signal strength, are folded into one line at the bottom.
 
+![A smart plug's device card next to a kitchen window, pointed at with the hand: the ring of bubbles shows its power, energy, voltage and current around the switch](/img/device-card-pointed.webp)
+
+![A light's device card within reach, with its switch, brightness slider and diagnostics, and the light's full widget opened next to it](/img/device-card-touch.webp)
+
 ## Moving and Removing Widgets
 
 - **Move** a widget by grabbing it. While you hold it, push the thumbstick forward or back to move it away from you or closer.
+- **Resize** a widget by grabbing it with both hands or controllers and pulling them apart or pushing them together. The size shows between your hands and snaps to 100 %, 125 %, 150 % and so on. Not every widget can be resized.
+- **Snap:** while you move a widget with one hand, it lines up with nearby widgets and walls. See [Snapping](/getting-started/settings#snapping).
 - **Remove** a widget by grabbing it and dropping it into the trash bin that appears while you hold it.
 - **Settings:** point at a widget with your left hand or controller. A settings button appears on your left hand; press it to open the widget's settings. Depending on the widget you can, for example, switch a camera between snapshots and video, change its refresh rate, or change the time range of a chart.
 
 ## Supported Entities
 
-The app supports 40 Home Assistant domains. Widgets only show the controls a device supports, so a simple on/off light has no brightness knob.
+The app supports 42 Home Assistant domains. Widgets only show the controls a device supports, so a simple on/off light has no brightness knob.
+
+![A plant's humidity sensor placed at the plant as a small orb, with its 7-day chart hanging next to it](/img/sensor-chart-room.webp)
 
 Some widgets have physical controls you use like real ones. A **knob** turns three ways: pinch it with thumb and index finger and twist, run a fingertip around its rim, or, from a distance, point at it, hold the trigger and roll your wrist. It clicks at every step. A **rocker switch** switches on when you push its top half and off when you push its bottom half; from a distance, click it to toggle. A **push button** fires when you push its cap most of the way in. Blinds and curtains have a little window with a **pull bar**: slide it up or down with a finger, or point at the window, hold the trigger and move your hand. The cover moves when you let go. A **lock** has a thumb-turn like the inside of a door: turn it a quarter and let go to lock. To unlock, turn it all the way back and hold it there for a second. From a distance you can only lock it.
+
+![Physical controls: a rocker switch, a number knob, blinds with a pull bar and a tilt knob, and a lock's thumb-turn](/img/physical-controls.webp)
 
 ![Widgets for a thermostat, blinds, a robot vacuum, a fan, a door lock and a speaker](/img/widgets.webp)
 

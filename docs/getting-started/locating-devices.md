@@ -2,7 +2,7 @@
 
 Immersive Home can show where your phones, watches and Bluetooth tags are inside your house, as live dots:
 
-- on the [floor plan cards](/vendor-integration/home-assistant#floor-plan-cards) in Home Assistant, 2D and 3D,
+- on the [floor plan cards](/home-assistant/floor-plan-cards) in Home Assistant, 2D and 3D,
 - in the [Map View](/getting-started/map-view)'s dollhouse,
 - and, if you like, life size in the rooms around you.
 
@@ -20,7 +20,7 @@ This feature is new. Expect a position within 1–2 m and the right room most of
 
 ## What You Need
 
-- The **[Immersive Home integration](/vendor-integration/home-assistant)** in Home Assistant, in its latest version.
+- The **[Immersive Home integration](/home-assistant/)** in Home Assistant, in its latest version.
 - **Bermuda BLE** installed in Home Assistant, with the phones, watches or tags you want to track set up in it.
 - **Bluetooth scanners** that Bermuda uses, for example ESPHome Bluetooth proxies or Shelly Gen2+ devices. Use at least 3, ideally one per room.
 - Your **rooms and doors** set up in the app. People can only move between rooms through doors, so missing doors make the dots stick in rooms.
@@ -43,9 +43,11 @@ Every scanner has to be placed in your house so Immersive Home knows where it is
 
 - In the [Widgets panel](/getting-started/placing-devices#the-widgets-panel), select the scanner's device and press **Place device**. This places a device card with all its entities. Put the card where the scanner is.
 - Or place any single entity of the scanner's device, for example a Shelly's switch that you'd place anyway.
-- Or, without the headset: on the **Scanners** tab of the [Immersive Home page](/vendor-integration/home-assistant#placing-scanners) in Home Assistant's sidebar, select the scanner and click where it is on the plan.
+- Or, without the headset: on the **Scanners** tab of the [Immersive Home dashboard](/home-assistant/dashboard#placing-scanners) in Home Assistant's sidebar, select the scanner and click where it is on the plan.
 
 Place scanners at their real height too: a proxy on top of a cupboard and one on the floor are heard differently.
+
+![The Scanners tab of the Immersive Home dashboard with the Bluetooth scanners placed in their rooms](/img/ha-page-scanners.webp)
 
 ### 3. When the Card Isn't at the Device
 
@@ -68,7 +70,9 @@ Every tracked device shows up as a dot:
 
 A device that no scanner hears anymore is removed.
 
-**In Home Assistant**, the 2D and 3D [floor plan cards](/vendor-integration/home-assistant#floor-plan-cards) show the dots. Turn them off with the card's **Tracked devices** option.
+**In Home Assistant**, the 2D and 3D [floor plan cards](/home-assistant/floor-plan-cards) show the dots. Turn them off with the card's **Tracked devices** option.
+
+![The 2D and 3D floor plan cards with a phone located in the bedroom: its dot, its shaded circle and the label "Nils Phone, Bedroom 100%"](/img/tracked-devices-card.webp)
 
 **In the headset**, open the [Map View](/getting-started/map-view) and zoom into your house. The labels show when you are zoomed in.
 
@@ -90,8 +94,8 @@ Every tracked device gets a **Room** sensor in Home Assistant, for example `sens
 | `rooms` | The probability of every room it could be in, in percent. |
 | `x`, `z` | Where it is in the floor plan, in meters. |
 | `radius` | How unsure the position is, in meters: the shaded circle. |
-| `area` | The Home Assistant area of the room, see [Rooms and Areas](/vendor-integration/home-assistant#rooms-and-areas). |
-| `zones` | The names of the [zones](/vendor-integration/home-assistant#zones) the device is in. |
+| `area` | The Home Assistant area of the room, see [Rooms and Areas](/home-assistant/rooms-and-areas). |
+| `zones` | The names of the [zones](/home-assistant/zones) the device is in. |
 
 The sensor is **unknown** while no scanner hears the device, and when it is outside every room. It is **unavailable** when the device isn't tracked anymore, for example when its "Distance to …" sensors were turned off. Only the room and its probability are kept in the history, the position changes too often.
 
@@ -110,9 +114,9 @@ conditions:
     above: 60
 ```
 
-Every room also gets **Occupancy** and **People** sensors, which count the people mmWave sensors see too. See [Rooms and Areas](/vendor-integration/home-assistant#rooms-and-areas).
+Every room also gets **Occupancy** and **People** sensors, which count the people mmWave sensors see too. See [Rooms and Areas](/home-assistant/rooms-and-areas).
 
-For places smaller than a room, like the couch or the desk, draw [zones](/vendor-integration/home-assistant#zones) on the floor plan in Home Assistant. They get the same sensors, and fire an event when a device enters or leaves them.
+For places smaller than a room, like the couch or the desk, draw [zones](/home-assistant/zones) on the floor plan in Home Assistant. They get the same sensors, and fire an event when a device enters or leaves them.
 
 ## mmWave Sensors
 
@@ -140,7 +144,7 @@ If the grey dots of an LD2450 appear mirrored, left and right swapped, the senso
 - **Place them accurately**, including their height, and use the marker for hidden scanners. A scanner placed 2 m off pulls every estimate with it.
 - **Check your doors.** A missing door between two rooms means a dot can only move between them by losing track and finding the device again.
 - **Bermuda's attenuation setting** is used to turn its distances back into signal strengths. If it can't be read, the default of 3 is assumed.
-- **Calibrate.** Scanners and phones differ by a few dB, and walls block more or less than the default 5 dB. Record a few spots on the [Calibration tab](/vendor-integration/home-assistant#calibrating-the-tracking) in Home Assistant, and the tracking learns how yours behave.
+- **Calibrate.** Scanners and phones differ by a few dB, and walls block more or less than the default 5 dB. Record a few spots on the [Calibration tab](/home-assistant/dashboard#calibrating-the-tracking) in Home Assistant, and the tracking learns how yours behave.
 
 ## Checking the Setup
 
@@ -153,7 +157,11 @@ Common setup problems show up in Home Assistant under **Settings → Repairs**, 
 
 They're only shown when Bermuda is set up and your floor plan has rooms. If you don't want to fix one, for example a scanner in the garage you left out on purpose, ignore it in the repair's menu.
 
-To see what the tracking works with, open the **Setup check** tab of the [Immersive Home page](/vendor-integration/home-assistant#the-immersive-home-page) in the sidebar. You can also turn on **Debug tracking** in a floor plan card's options (or `debug: true` in its YAML), which shows the same below the plan. A checklist tells:
+To see what the tracking works with, open the **Setup check** tab of the [Immersive Home dashboard](/home-assistant/dashboard) in the sidebar. You can also turn on **Debug tracking** in a floor plan card's options (or `debug: true` in its YAML), which shows the same below the plan.
+
+![The Setup check tab: the scanners on the plan with dashed circles at the distance each reports, the phone's guesses as small dots, and on the right the checklist and the distance of every scanner to the phone](/img/ha-setup-check.webp)
+
+A checklist tells:
 
 - whether the floor plan and the rooms are there,
 - how many Bermuda scanners and mmWave sensors were found,
@@ -201,5 +209,5 @@ The dot is the average of the guesses. The circle is how far they spread, and th
 
 - People only an mmWave sensor sees (the grey **Someone** dots) have no sensors of their own, they only count in the People sensors of rooms and zones, and fire no zone events.
 - One floor only.
-- Bluetooth alone places a device to 1–2 m, too coarse for small zones. See [How small can a zone be?](/vendor-integration/home-assistant#zone-sensors-and-events)
+- Bluetooth alone places a device to 1–2 m, too coarse for small zones. See [How small can a zone be?](/home-assistant/zones#how-small-can-a-zone-be)
 - mmWave sensors don't know who they see. Two people standing close together can be mixed up until they move apart.

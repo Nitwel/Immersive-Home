@@ -1,8 +1,7 @@
-[gd_scene load_steps=5 format=3 uid="uid://oydbwnek6xb4"]
+[gd_scene load_steps=4 format=3 uid="uid://oydbwnek6xb4"]
 
 [ext_resource type="Script" path="res://content/system/assist/assist.gd" id="1_5obhy"]
-[ext_resource type="PackedScene" uid="uid://cy6jklyde3pgo" path="res://content/system/assist/chat.tscn" id="2_laew1"]
-[ext_resource type="PackedScene" uid="uid://b0d1582vpkr8m" path="res://content/system/assist/loader.tscn" id="3_25iy1"]
+[ext_resource type="Script" path="res://content/system/assist/voice_card.gd" id="2_card"]
 
 [sub_resource type="AudioStreamMicrophone" id="AudioStreamMicrophone_6tv2x"]
 
@@ -24,12 +23,5 @@ one_shot = true
 wait_time = 5.0
 one_shot = true
 
-[node name="ChatUser" parent="." instance=ExtResource("2_laew1")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.109997, 0.025, 0)
-
-[node name="ChatAssistant" parent="." instance=ExtResource("2_laew1")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.0499932, -0.025, 0)
-text = "Hello, World!"
-flip = true
-
-[node name="Loader" parent="." instance=ExtResource("3_25iy1")]
+[node name="Card" type="Node3D" parent="."]
+script = ExtResource("2_card")

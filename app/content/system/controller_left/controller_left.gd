@@ -6,7 +6,6 @@ const Finger = preload ("res://lib/utils/touch/finger.gd")
 const Touch = preload ("res://lib/utils/touch/touch.gd")
 const Collide = preload ("res://lib/utils/touch/collide.gd")
 const FingerCollision = preload ("res://lib/utils/touch/finger_collision.gd")
-const Miniature = preload ("res://content/system/miniature/miniature.gd")
 const Entity = preload ("res://content/entities/entity.gd")
 
 @onready var hand = $hand_l
@@ -18,8 +17,8 @@ const Entity = preload ("res://content/entities/entity.gd")
 @onready var middle_tip = $MiddleTip
 
 @onready var map_view_button = $Palm/QuickActions/MapView
-@onready var temperature_button = $Palm/QuickActions/Temperature
-@onready var humidity_button = $Palm/QuickActions/Humidity
+@onready var menu_button = $Palm/QuickActions/Menu
+@onready var voice_button = $Palm/QuickActions/Voice
 
 @onready var palm = $Palm
 @onready var ray: RayCast3D = $Raycast
@@ -56,6 +55,13 @@ var moving_entity = null
 ## The hand material (render priority 50/51) erases transparent geometry drawn
 ## before it. Offset added to the palm buttons' priorities so they draw after the hand.
 const PALM_UI_PRIORITY_OFFSET = 50
+## Distance between the palm buttons' centres, in meters.
+const QUICK_ACTION_SPACING = 0.06
+
+func _notification(what):
+	# Out of the tree while the voice assistant is off, so free it with the controller.
+	if what == NOTIFICATION_PREDELETE and is_instance_valid(voice_button) and voice_button.get_parent() == null:
+		voice_button.free()
 
 func _ready():
 	_setup_hand()
@@ -64,6 +70,11 @@ func _ready():
 	_draw_after_hand(entity_settings)
 
 	palm.remove_child(entity_settings)
+
+	# The voice button only shows while the voice assistant is turned on.
+	R.effect(func(_arg):
+		_layout_quick_actions(Store.settings.state.voice_assistant == true)
+	)
 
 	EventSystem.on_ray_enter.connect(func(event: EventPointer):
 		if event.initiator.is_right() == true: return
@@ -177,18 +188,14 @@ func _setup_hand():
 		App.miniature.map_view.value=!App.miniature.map_view.value
 	)
 
-	temperature_button.on_button_up.connect(func():
-		if App.miniature.heatmap_type.value == Miniature.HeatmapType.TEMPERATURE:
-			App.miniature.heatmap_type.value=Miniature.HeatmapType.NONE
-		else:
-			App.miniature.heatmap_type.value=Miniature.HeatmapType.TEMPERATURE
+	menu_button.on_button_up.connect(func():
+		App.menu.toggle_open()
 	)
 
-	humidity_button.on_button_up.connect(func():
-		if App.miniature.heatmap_type.value == Miniature.HeatmapType.HUMIDITY:
-			App.miniature.heatmap_type.value=Miniature.HeatmapType.NONE
-		else:
-			App.miniature.heatmap_type.value=Miniature.HeatmapType.HUMIDITY
+	# Push to talk: listens for a command without the wake word.
+	voice_button.on_button_up.connect(func():
+		if App.main.voice_assistant != null:
+			App.main.voice_assistant.listen()
 	)
 
 	initiator.type = Initiator.Type.HAND_LEFT
@@ -196,6 +203,18 @@ func _setup_hand():
 
 	pointer = Pointer.new(initiator, ray)
 	add_child(pointer)
+
+## Lines up the palm buttons, centred: Map, the voice button if [param with_voice],
+## and Menu. A hidden button is taken out of the tree, so it can't be pressed.
+func _layout_quick_actions(with_voice: bool):
+	if with_voice and voice_button.get_parent() == null:
+		quick_actions.add_child(voice_button)
+	elif not with_voice and voice_button.get_parent() != null:
+		quick_actions.remove_child(voice_button)
+
+	var buttons = [map_view_button, voice_button, menu_button] if with_voice else [map_view_button, menu_button]
+	for i in buttons.size():
+		buttons[i].position.x = (i - (buttons.size() - 1) / 2.0) * QUICK_ACTION_SPACING
 
 func _draw_after_hand(node: Node):
 	if node is Label3D:

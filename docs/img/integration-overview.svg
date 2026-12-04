@@ -1,0 +1,88 @@
+<svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 560" width="900" height="560">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#1e1e1e" />
+    </marker>
+    <style>
+      text { font-family: Helvetica, Arial, sans-serif; fill: #1e1e1e; }
+      .title { font-size: 17px; font-weight: bold; }
+      .body { font-size: 14px; }
+      .small { font-size: 12.5px; }
+      .box { fill: #ffffff; stroke: #1e1e1e; stroke-width: 2; }
+      .accent { fill: #ebfbee; stroke: #2f9e44; stroke-width: 2; }
+      .line { stroke: #1e1e1e; stroke-width: 2; fill: none; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="900" height="560" fill="#ffffff" />
+
+  <!-- Home Assistant -->
+  <rect x="315" y="20" width="565" height="520" rx="12" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-dasharray="8 6" />
+  <text x="333" y="46" class="title">Home Assistant</text>
+
+  <!-- Headset -->
+  <rect x="15" y="210" width="150" height="100" rx="10" class="accent" />
+  <text x="90" y="250" class="title" text-anchor="middle">Headset</text>
+  <text x="90" y="272" class="body" text-anchor="middle">Immersive Home app</text>
+  <text x="90" y="290" class="small" text-anchor="middle">lib/home_apis/hass_ws</text>
+
+  <!-- websocket API -->
+  <rect x="330" y="210" width="180" height="100" rx="10" class="box" />
+  <text x="420" y="250" class="title" text-anchor="middle">websocket_api.py</text>
+  <text x="420" y="272" class="body" text-anchor="middle">immersive_home/*</text>
+  <text x="420" y="290" class="small" text-anchor="middle">commands</text>
+
+  <!-- Headset <-> websocket -->
+  <path d="M 167 245 L 328 245" class="line" marker-end="url(#arrow)" />
+  <text x="243" y="218" class="small" text-anchor="middle">register, update,</text>
+  <text x="243" y="235" class="small" text-anchor="middle">floor_plan/update</text>
+  <path d="M 328 280 L 167 280" class="line" marker-end="url(#arrow)" />
+  <text x="243" y="300" class="small" text-anchor="middle">subscribe: floor plan,</text>
+  <text x="243" y="317" class="small" text-anchor="middle">tracking, notifications</text>
+
+  <!-- Storage -->
+  <rect x="330" y="70" width="180" height="90" rx="10" class="box" />
+  <text x="420" y="100" class="title" text-anchor="middle">Stored in .storage</text>
+  <text x="420" y="122" class="body" text-anchor="middle">floor plan, zones,</text>
+  <text x="420" y="140" class="body" text-anchor="middle">calibration, heatmap</text>
+  <path d="M 420 162 L 420 208" class="line" marker-start="url(#arrow)" marker-end="url(#arrow)" />
+
+  <!-- Sensors -->
+  <rect x="600" y="70" width="250" height="90" rx="10" class="box" />
+  <text x="725" y="100" class="title" text-anchor="middle">Sensor entities</text>
+  <text x="725" y="122" class="body" text-anchor="middle">Bermuda BLE "Distance to …"</text>
+  <text x="725" y="140" class="body" text-anchor="middle">mmWave presence and targets</text>
+  <path d="M 725 162 L 725 208" class="line" marker-end="url(#arrow)" />
+
+  <!-- Floor plan into tracking -->
+  <path d="M 512 140 L 600 214" class="line" marker-end="url(#arrow)" />
+  <text x="536" y="146" class="small" text-anchor="start" transform="rotate(40 536 146)">rooms, walls</text>
+
+  <!-- Tracking -->
+  <rect x="600" y="210" width="250" height="100" rx="10" class="box" />
+  <text x="725" y="248" class="title" text-anchor="middle">tracking.py</text>
+  <text x="725" y="270" class="body" text-anchor="middle">localization/</text>
+  <text x="725" y="288" class="small" text-anchor="middle">a particle filter per device, every second</text>
+  <path d="M 598 262 L 512 262" class="line" marker-end="url(#arrow)" />
+  <text x="555" y="254" class="small" text-anchor="middle">positions</text>
+
+  <!-- Outputs -->
+  <rect x="600" y="390" width="250" height="120" rx="10" class="box" />
+  <text x="725" y="420" class="title" text-anchor="middle">Entities and events</text>
+  <text x="725" y="444" class="body" text-anchor="middle">Room sensor per tracked device</text>
+  <text x="725" y="464" class="body" text-anchor="middle">Occupancy and People per</text>
+  <text x="725" y="482" class="body" text-anchor="middle">room and zone</text>
+  <text x="725" y="500" class="small" text-anchor="middle">immersive_home_zone_entered / _left</text>
+  <path d="M 725 312 L 725 388" class="line" marker-end="url(#arrow)" />
+  <text x="733" y="355" class="small">rooms.py, zones.py</text>
+
+  <!-- Frontend -->
+  <rect x="330" y="390" width="180" height="120" rx="10" class="box" />
+  <text x="420" y="420" class="title" text-anchor="middle">frontend/</text>
+  <text x="420" y="442" class="small" text-anchor="middle">floor-plan-card.js</text>
+  <text x="420" y="466" class="body" text-anchor="middle">2D and 3D cards</text>
+  <text x="420" y="486" class="body" text-anchor="middle">Immersive Home page</text>
+  <path d="M 420 312 L 420 388" class="line" marker-start="url(#arrow)" marker-end="url(#arrow)" />
+  <text x="428" y="348" class="small">subscribe, edit rooms,</text>
+  <text x="428" y="364" class="small">zones, calibration</text>
+</svg>

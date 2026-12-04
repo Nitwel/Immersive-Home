@@ -1,0 +1,53 @@
+<svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 540" width="760" height="540" font-family="Helvetica, Segoe UI, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#1e1e1e"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="760" height="540" fill="#ffffff"/>
+
+  <!-- App -->
+  <rect x="180" y="20" width="400" height="70" rx="10" fill="#ffffff" stroke="#1e1e1e" stroke-width="3"/>
+  <text x="380" y="50" font-size="20" fill="#1e1e1e" text-anchor="middle">Widgets, menus, Map View</text>
+  <text x="380" y="74" font-size="14" fill="#868e96" text-anchor="middle">get_state · watch_state · set_state · get_history …</text>
+
+  <line x1="380" y1="90" x2="380" y2="132" stroke="#1e1e1e" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <!-- HomeApi -->
+  <rect x="130" y="135" width="500" height="120" rx="10" fill="#e7f5ff" stroke="#1e1e1e" stroke-width="3"/>
+  <text x="380" y="165" font-size="20" fill="#1e1e1e" text-anchor="middle">HomeApi (global)</text>
+  <text x="380" y="185" font-size="13" fill="#868e96" text-anchor="middle">lib/globals/home_api.gd · picks the adapter from Store.settings.type</text>
+  <rect x="160" y="200" width="200" height="40" rx="8" fill="#ffffff" stroke="#1e1e1e" stroke-width="2"/>
+  <text x="260" y="226" font-size="15" fill="#1e1e1e" text-anchor="middle">entity groups</text>
+  <rect x="400" y="200" width="200" height="40" rx="8" fill="#ffffff" stroke="#1e1e1e" stroke-width="2"/>
+  <text x="500" y="226" font-size="15" fill="#1e1e1e" text-anchor="middle">house sync</text>
+
+  <line x1="290" y1="255" x2="200" y2="312" stroke="#1e1e1e" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <line x1="470" y1="255" x2="560" y2="312" stroke="#1e1e1e" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <text x="200" y="285" font-size="14" fill="#1e1e1e" text-anchor="middle">"hass_ws"</text>
+  <text x="560" y="285" font-size="14" fill="#1e1e1e" text-anchor="middle">"demo"</text>
+
+  <!-- Adapters -->
+  <rect x="40" y="315" width="320" height="90" rx="10" fill="#fff9db" stroke="#1e1e1e" stroke-width="3"/>
+  <text x="200" y="345" font-size="19" fill="#1e1e1e" text-anchor="middle">Home Assistant adapter</text>
+  <text x="200" y="367" font-size="13" fill="#868e96" text-anchor="middle">lib/home_apis/hass_ws/hass.gd</text>
+  <text x="200" y="387" font-size="13" fill="#868e96" text-anchor="middle">connection · auth · assist · history · integration</text>
+
+  <rect x="400" y="315" width="320" height="90" rx="10" fill="#fff9db" stroke="#1e1e1e" stroke-width="3"/>
+  <text x="560" y="345" font-size="19" fill="#1e1e1e" text-anchor="middle">Demo adapter</text>
+  <text x="560" y="367" font-size="13" fill="#868e96" text-anchor="middle">lib/home_apis/demo/demo.gd</text>
+  <text x="560" y="387" font-size="13" fill="#868e96" text-anchor="middle">extends simulated_api.gd</text>
+
+  <line x1="200" y1="405" x2="200" y2="447" stroke="#1e1e1e" stroke-width="2.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <text x="212" y="432" font-size="13" fill="#1e1e1e">WebSocket</text>
+  <line x1="560" y1="405" x2="560" y2="447" stroke="#1e1e1e" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <!-- Backends -->
+  <rect x="40" y="450" width="320" height="70" rx="10" fill="#ffffff" stroke="#1e1e1e" stroke-width="3"/>
+  <text x="200" y="480" font-size="19" fill="#1e1e1e" text-anchor="middle">Home Assistant</text>
+  <text x="200" y="502" font-size="13" fill="#868e96" text-anchor="middle">+ Immersive Home integration (optional)</text>
+
+  <rect x="400" y="450" width="320" height="70" rx="10" fill="#ffffff" stroke="#1e1e1e" stroke-width="3" stroke-dasharray="10 6"/>
+  <text x="560" y="480" font-size="19" fill="#1e1e1e" text-anchor="middle">Made-up home in memory</text>
+  <text x="560" y="502" font-size="13" fill="#868e96" text-anchor="middle">simulated services, drifting sensors</text>
+</svg>
