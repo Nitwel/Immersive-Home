@@ -13,6 +13,7 @@
 | Returns                                                                      | Name                                                                            |
 | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | void                                                                         | [_init](#-init) ( hass: [Hass](/reference/lib--home_apis--hass_ws--hass.html) ) |
+| [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html) | [subscribe_notifications](#subscribe-notifications) (  )                        |
 | [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html) | [test_integration](#test-integration) (  )                                      |
 
 ## Constants
@@ -36,6 +37,10 @@ No description provided yet.
 ### _init (hass: [Hass](/reference/lib--home_apis--hass_ws--hass.html)  ) -> void {#-init}
 
 No description provided yet.
+
+### subscribe_notifications ( ) -> [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html) {#subscribe-notifications}
+
+Shows the notifications Home Assistant sends to this headset (its notify entity). Integrations older than the notify entity answer with an error, which is ignored.
 
 ### test_integration ( ) -> [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html) {#test-integration}
 

@@ -49,11 +49,19 @@ No description provided yet.
 
 No description provided yet.
 
+### CounterEntity = `<Object>` {#const-CounterEntity}
+
+No description provided yet.
+
 ### CoverEntity = `<Object>` {#const-CoverEntity}
 
 No description provided yet.
 
 ### DateTimeEntity = `<Object>` {#const-DateTimeEntity}
+
+No description provided yet.
+
+### DeviceCard = `<Object>` {#const-DeviceCard}
 
 No description provided yet.
 
@@ -69,7 +77,7 @@ No description provided yet.
 
 No description provided yet.
 
-### ICONS = `{"air_quality": "air", "alarm_control_panel": "shield", "automation": "smart_toy", "binary_sensor": "sensors", "button": "radio_button_checked", "calendar": "calendar_month", "camera": "photo_camera", "climate": "thermostat", "counter": "tag", "cover": "blinds", "date": "calendar_today", "datetime": "event", "device_tracker": "location_on", "event": "event", "fan": "mode_fan", "humidifier": "humidity_percentage", "image": "image", "input_boolean": "toggle_on", "input_button": "radio_button_checked", "input_number": "sliders", "input_select": "list", "input_text": "text_fields", "light": "lightbulb", "line_chart": "finance", "lock": "lock", "media_player": "play_circle", "number": "sliders", "person": "person", "scene": "palette", "script": "code", "select": "list", "sensor": "sensors", "sun": "wb_sunny", "switch": "toggle_on", "text": "text_fields", "time": "schedule", "timer": "timer", "todo": "checklist", "update": "system_update", "vacuum": "cleaning_services", "water_heater": "water_heater", "weather": "partly_cloudy_day", "zone": "location_on"}` {#const-ICONS}
+### ICONS = `{"air_quality": "air", "alarm_control_panel": "shield", "automation": "smart_toy", "binary_sensor": "sensors", "button": "radio_button_checked", "calendar": "calendar_month", "camera": "photo_camera", "climate": "thermostat", "counter": "tag", "cover": "blinds", "date": "calendar_today", "datetime": "event", "device_card": "widgets", "device_tracker": "location_on", "event": "event", "fan": "mode_fan", "humidifier": "humidity_percentage", "image": "image", "input_boolean": "toggle_on", "input_button": "radio_button_checked", "input_number": "sliders", "input_select": "list", "input_text": "text_fields", "light": "lightbulb", "line_chart": "finance", "lock": "lock", "media_player": "play_circle", "number": "sliders", "person": "person", "scene": "palette", "script": "code", "select": "list", "sensor": "sensors", "sun": "wb_sunny", "switch": "toggle_on", "text": "text_fields", "time": "schedule", "timer": "timer", "todo": "checklist", "update": "system_update", "vacuum": "cleaning_services", "water_heater": "water_heater", "weather": "partly_cloudy_day", "zone": "location_on"}` {#const-ICONS}
 
 No description provided yet.
 
@@ -101,7 +109,11 @@ No description provided yet.
 
 No description provided yet.
 
-### SCENES = `{"air_quality": <Object>, "alarm_control_panel": <Object>, "automation": <Object>, "binary_sensor": <Object>, "button": <Object>, "calendar": <Object>, "camera": <Object>, "climate": <Object>, "counter": <Object>, "cover": <Object>, "date": <Object>, "datetime": <Object>, "device_tracker": <Object>, "event": <Object>, "fan": <Object>, "humidifier": <Object>, "image": <Object>, "input_boolean": <Object>, "input_button": <Object>, "input_number": <Object>, "input_select": <Object>, "input_text": <Object>, "light": <Object>, "line_chart": <Object>, "lock": <Object>, "media_player": <Object>, "number": <Object>, "person": <Object>, "scene": <Object>, "script": <Object>, "select": <Object>, "sensor": <Object>, "sun": <Object>, "switch": <Object>, "text": <Object>, "time": <Object>, "timer": <Object>, "todo": <Object>, "update": <Object>, "vacuum": <Object>, "water_heater": <Object>, "weather": <Object>, "zone": <Object>}` {#const-SCENES}
+### RoutineEntity = `<Object>` {#const-RoutineEntity}
+
+No description provided yet.
+
+### SCENES = `{"air_quality": <Object>, "alarm_control_panel": <Object>, "automation": <Object>, "binary_sensor": <Object>, "button": <Object>, "calendar": <Object>, "camera": <Object>, "climate": <Object>, "counter": <Object>, "cover": <Object>, "date": <Object>, "datetime": <Object>, "device_card": <Object>, "device_tracker": <Object>, "event": <Object>, "fan": <Object>, "humidifier": <Object>, "image": <Object>, "input_boolean": <Object>, "input_button": <Object>, "input_number": <Object>, "input_select": <Object>, "input_text": <Object>, "light": <Object>, "line_chart": <Object>, "lock": <Object>, "media_player": <Object>, "number": <Object>, "person": <Object>, "scene": <Object>, "script": <Object>, "select": <Object>, "sensor": <Object>, "sun": <Object>, "switch": <Object>, "text": <Object>, "time": <Object>, "timer": <Object>, "todo": <Object>, "update": <Object>, "vacuum": <Object>, "water_heater": <Object>, "weather": <Object>, "zone": <Object>}` {#const-SCENES}
 
 Widget used for each Home Assistant domain. Several domains share a widget when they behave the same (e.g. input_boolean is a switch, scene/script are pressed once).
 
@@ -136,6 +148,10 @@ No description provided yet.
 ### UpdateEntity = `<Object>` {#const-UpdateEntity}
 
 No description provided yet.
+
+### VIRTUAL_TYPES = `["line_chart", "device_card"]` {#const-VIRTUAL-TYPES}
+
+Types in SCENES that are not Home Assistant domains, so they can't be placed from an entity id.
 
 ### VacuumEntity = `<Object>` {#const-VacuumEntity}
 

@@ -50,9 +50,9 @@ Zoomed in, your house is shown as a dollhouse:
 
 The Map View can colour the floors of your rooms by temperature or humidity, blended smoothly between all your sensors. Only sensors that you have [placed in your rooms](/getting-started/placing-devices) are used.
 
-Turn a map on in the Map View's panel while it is zoomed into your rooms, or with the temperature and humidity buttons in the palm quick actions. The panel also has sliders for:
+Turn a map on in the Map View's panel while it is zoomed into your rooms. The panel also has sliders for:
 
-- **Min** and **Max**: the range of the colour scale. It starts at 16–30 °C for temperature and 20–80 % for humidity, the same scale as the [floor plan cards](/vendor-integration/home-assistant#floor-plan-cards) in Home Assistant. Sensors in °F are converted.
+- **Min** and **Max**: the range of the colour scale. It starts at 16–30 °C for temperature and 20–80 % for humidity, the same scale as the [floor plan cards](/home-assistant/floor-plan-cards) in Home Assistant. Sensors in °F are converted.
 - **Opacity**: how strongly the map tints the floors.
 
 ::: info

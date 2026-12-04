@@ -34,8 +34,13 @@ Services are simulated by the base class (toggling a light turns it on). On top 
 | [String](https://docs.godotengine.org/en/stable/classes/class_string.html)         | [_zone_state](#-zone-state) ( position: [Vector2](https://docs.godotengine.org/en/stable/classes/class_vector2.html) )                                                                                                                                                                                                                                                                                                                                |
 | [Dictionary](https://docs.godotengine.org/en/stable/classes/class_dictionary.html) | [get_state_history](#get-state-history) ( entity_ids: [Array](https://docs.godotengine.org/en/stable/classes/class_array.html), start: [String](https://docs.godotengine.org/en/stable/classes/class_string.html), end: [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html) = `null` )                                                                                                                                       |
 | [Vector2](https://docs.godotengine.org/en/stable/classes/class_vector2.html)       | [route_position](#route-position) ( route: [Dictionary](https://docs.godotengine.org/en/stable/classes/class_dictionary.html), unix: [float](https://docs.godotengine.org/en/stable/classes/class_float.html) )                                                                                                                                                                                                                                       |
+| [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html)       | [set_state](#set-state) ( entity: [String](https://docs.godotengine.org/en/stable/classes/class_string.html), state: [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html), attributes: [Dictionary](https://docs.godotengine.org/en/stable/classes/class_dictionary.html) = `{}` )                                                                                                                                            |
 
 ## Constants
+
+### CATEGORIES = `{"sensor.coffee_machine_voltage": "diagnostic", "switch.coffee_machine_child_lock": "config", "update.coffee_machine_firmware": "diagnostic", "update.home_assistant_core": "diagnostic"}` {#const-CATEGORIES}
+
+Entity categories, as the Home Assistant adapter reads them from the entity registry.
 
 ### HISTORY_STEP = `120.0` {#const-HISTORY-STEP}
 
@@ -136,3 +141,7 @@ The people's recorded positions come from their routes, so the path on the map e
 ### static route_position (route: [Dictionary](https://docs.godotengine.org/en/stable/classes/class_dictionary.html) , unix: [float](https://docs.godotengine.org/en/stable/classes/class_float.html)  ) -> [Vector2](https://docs.godotengine.org/en/stable/classes/class_vector2.html) {#route-position}
 
 Where someone on `route` is at `unix` time.
+
+### set_state (entity: [String](https://docs.godotengine.org/en/stable/classes/class_string.html) , state: [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html) , attributes: [Dictionary](https://docs.godotengine.org/en/stable/classes/class_dictionary.html) = `{}`  ) -> [Variant](https://docs.godotengine.org/en/stable/classes/class_variant.html) {#set-state}
+
+The plug measures what the coffee machine draws.

@@ -2,7 +2,7 @@
 
 The voice assistant is a feature that allows you to control your home using your voice. It is powered by the Home Assistant [voice control integration](https://www.home-assistant.io/voice_control/)
 
-![Voice Assistant](/img/voice-assistant-2.png)
+![The voice assistant card showing a spoken command and the answer from Home Assistant](/img/voice-assistant-2.webp)
 
 ## Enabling the Voice Assistant
 
@@ -14,8 +14,16 @@ There is currently a problem with the app not being able to select the correct m
 
 ## Using the Voice Assistant
 
-The voice assistant will constantly listen for the wake word you have selected in Home Assistant. When it hears the wake word, it will display loading circles below your view.
+The voice assistant will constantly listen for the wake word you have selected in Home Assistant. When it hears the wake word, a card shows up in front of you, a little below eye level. Its orange bars follow your voice while it listens.
 
-![Voice Assistant Loading](/img/voice-assistant-1.png)
+![The voice assistant card while it listens, with orange level bars](/img/voice-assistant-1.webp)
 
-While the loading circles are displayed, you can say a command. The command will then be displayed with the response from the Assistant and the response will be spoken out loud.
+While the card says **Listening**, say your command. Once you pause, the card shows what it understood while Home Assistant works out an answer. Then it shows the answer under your words and speaks it out loud. A few seconds after the answer, the card closes. If it didn't understand anything, it says **Didn't catch that** and closes.
+
+### Without the wake word
+
+With [hand tracking](/getting-started/hand-tracking#palm-quick-actions), turn your left palm towards your face and press the microphone button between Map and Menu. The card shows right away: say your command. If you don't say anything within about 6 seconds, the assistant stops listening.
+
+![The microphone button between Map and Menu on the left palm](/img/palm-quick-actions.webp)
+
+This also works when your Home Assistant voice pipeline has no wake word engine set up.

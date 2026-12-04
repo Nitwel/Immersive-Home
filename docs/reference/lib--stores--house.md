@@ -5,6 +5,8 @@
 
 Stores information about the house, its rooms and entities
 
+With the Immersive Home integration in Home Assistant, the house shared there is the source of truth and this is this headset's copy of it, in its own tracking space (see house_sync.gd). Without the integration, this is the only copy.
+
 ## Methods
 
 | Returns                                                                            | Name                                                                                                                 |

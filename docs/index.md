@@ -15,7 +15,7 @@ You can download the app from the following sources:
 - [Meta App Lab](https://www.oculus.com/experiences/quest/7533875049973382/) for $4.99 USD
 - [Itch.io](https://nitwel.itch.io/immersive-home) for $4.99 USD
 - [SideQuest](https://sidequestvr.com/app/26827/immersive-home) for free
-- [GitHub](https://github.com/Nitwel/Immersive-Home/releases/latest/download/Android.zip) for free
+- [GitHub](https://github.com/Nitwel/Immersive-Home/releases/latest/download/AndroidProduction.zip) for free
 
 ::: info
 The app is free to use, but if you want to support the project, you can buy it from the Meta App Lab or Itch.io. The benefit of buying it from the App Lab is that you will get automatic updates.
@@ -38,18 +38,19 @@ In order to access your Home Assistant instance from the app, you will need to c
 
 In the Home Assistant Dashboard, do the following:
 
-1. Click on your user profile in the bottom left corner.
-2. Scroll to the bottom and click on **create token** under "Long-Lived Access Tokens".
+1. Click on your user profile in the bottom left corner and open **Security**.
+2. Under **Long-lived access tokens**, click **Create token**, give it a name like "Quest" and copy the token. It is only shown once.
+
+![The Long-lived access tokens section on the Security page of the Home Assistant profile, with the Create token button](/img/ha-create-token.webp)
 
 ::: tip
 You can use a pastebin like [immho.me](https://immho.me) to access your token from the headset. Simply paste the token and click **Save**. You can then access the token from the headset using the URL you got redirected to. E.g. `https://immho.me/upload/your-token`. `/upload/` can be replaced with `/u/`.
 :::
 
-![Home Assistant Dashboard](/img/setup-1.jpg)
-
 3. Open the Menu in the app by either:
     - Pressing the **Menu** button on the left controller.
-    - making the pinch gesture with the left hand while you palm points into your direction.
+    - making the pinch gesture with the left hand while your palm points towards you.
+    - pressing the menu button on your left palm, see [Palm quick actions](/getting-started/hand-tracking#palm-quick-actions).
 
    Then open the settings panel with the gear button at the bottom of the menu's side bar.
 4. Enter the URL of your Home Assistant instance and the token you just created. Make sure to change `http` -> `ws` or `https` -> `wss` in the URL.
@@ -79,4 +80,4 @@ You successfully connected the app to Home Assistant. Next up you have to config
 Rooms have to be configured first, before you can add entities to them.
 :::
 
-Once your rooms are set up, you can [place devices](/getting-started/placing-devices) in them and get an overview of your whole home in the [Map View](/getting-started/map-view). Installing the [Home Assistant integration](/vendor-integration/home-assistant) also syncs your floor plan to Home Assistant and lets you show it on your dashboards.
+Once your rooms are set up, you can [place devices](/getting-started/placing-devices) in them and get an overview of your whole home in the [Map View](/getting-started/map-view). Installing the [Home Assistant integration](/home-assistant/) also syncs your floor plan to Home Assistant and lets you show it on your dashboards.

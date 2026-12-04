@@ -26,7 +26,7 @@ Development is currently **only supported on Windows and Linux**. If you are usi
 
 ## Fundamentals
 
-Communication with the Smart Home Environment is done using the HomeApi global. Each environment is made up of devices and entities. A device is a collection of different entities and entities can represent many different things in a smart home. For example, the entity of name `lights.smart_lamp_1` would control the kitchen lamps while `state.smart_lamp_1_temp` would show the current temperature of the lamp.
+Communication with the Smart Home Environment is done using the HomeApi global. Each environment is made up of devices and entities. A device is a collection of different entities and entities can represent many different things in a smart home. For example, the entity `light.smart_lamp_1` would control the kitchen lamp while `sensor.smart_lamp_1_temperature` would show the current temperature of the lamp.
 
 ### File Structure
 
@@ -46,26 +46,40 @@ Communication with the Smart Home Environment is done using the HomeApi global. 
 │   │   ├── stores         (Stores that hold the state of the app)
 │   │   └── utils          (Utility functions)
 │   └── test/              (UI and entity galleries and other test scenes)
-├── custom_components/ (Home Assistant Integration, installable with HACS)
+├── custom_components/ (Home Assistant Integration, listed in the Marketplace)
 │   └── immersive_home     (Integration code and the floor plan dashboard cards)
 └── docs/              (Documentation)
     ├── development        (Development related documentation)
     ├── getting-started    (Getting started guides)
-    └── vendor-integration (Integration guides for different smart home vendors)
+    ├── home-assistant     (Home Assistant integration guides)
+    └── vendor-integration (Redirect from the old Home Assistant page)
 ```
 
 ### Scene Structure
 
-When the app starts, globals and the `main.tscn` are loaded. The `main.tscn` is the main scene of the app and is responsible for loading the other scenes.
+When the app starts, the globals (autoloads) and `main.tscn` are loaded. `main.tscn` is the main scene of the app and is responsible for loading the other scenes.
 
 ```plaintext
 root
-├── HomeApi      (Global access for talking to the smart home environment)
-├── EventSystem  (Global Event System)
-├── Store        (Global access the the app state)
-├── House        (Global House reference to the current house)
-└── Main         (Main Scene)
+├── App            (Shortcuts to Main, House, Menu, the camera and the controllers)
+├── HomeApi        (Talks to the smart home environment, see Home API)
+├── Store          (The app's persistent state: settings, house and devices)
+├── EventSystem    (Global event system, see Event System)
+├── Request        (Shared HTTP requests)
+├── TouchManager   (Finger touch detection, see Interaction System)
+├── TextLegibility (Keeps text readable at any distance)
+├── ProcessTools   (Throttling calls and waiting for signals with a timeout)
+├── QrScanner      (QR code scanning on Meta Quest)
+└── Main           (Main scene)
+    ├── XROrigin3D (Camera, controllers and hands)
+    ├── House      (Rooms, doors and placed widgets)
+    ├── Miniature  (The Map View)
+    ├── Menu
+    ├── Onboarding
+    └── Keyboard   (Virtual keyboard)
 ```
+
+`App.house`, `App.menu`, `App.camera` and so on reach these nodes from anywhere.
 
 ### Code Reference and Documentation
 
@@ -80,3 +94,4 @@ The documentation is written in Markdown and can be found in the `docs` folder o
 3. **Touch**: Used for touch based interactions.
 4. **Physics**: Used for physics interactions.
 5. **Room**: Used for interaction with the room.
+6. **Finger Solid**: Solid parts of widgets, like a knob, that fingertips can't go into (`lib/utils/touch/finger_collision.gd`).
