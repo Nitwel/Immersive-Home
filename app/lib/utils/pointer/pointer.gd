@@ -27,6 +27,8 @@ var click_point := Vector3.ZERO
 func _init(initiator: Initiator, ray: RayCast3D):
 	self.initiator = initiator
 	self.ray = ray
+	# So what a ray entered can ask it later whether it is still pointed at, or held
+	ray.set_meta("pointer", self)
 
 func _physics_process(_delta):
 	_handle_enter_leave()

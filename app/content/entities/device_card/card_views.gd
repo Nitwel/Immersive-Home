@@ -1,7 +1,7 @@
 extends RefCounted
 ## The three looks of a device card (device_card.gd), one per distance:
 ##   Orb        far away: icon, glow while on, one value.
-##   Shortcuts  a few steps away: a ring of bubbles, one press each.
+##   Shortcuts  pointed at from afar: a ring of bubbles, one press each.
 ##   Touch      within reach: a panel of physical buttons, sliders and readings.
 ##
 ## Each view builds itself from the card's saved children when it enters the tree and
@@ -340,7 +340,7 @@ class Orb extends View:
 		back = -0.004
 
 
-## A few steps away, or pointed at: one bubble per entity around the orb. A press does
+## Pointed at from beyond reach: one bubble per entity around the orb. A press does
 ## the entity's one action. What has a value to set (brightness, volume, speed,
 ## position, setpoint, a number) is a small knob instead: hold the trigger on it and
 ## roll the wrist to turn it, a click per step, the knob gesture from afar. The main

@@ -6,8 +6,8 @@ extends Entity
 ## stages (see card_views.gd):
 ##   ORB        far away: the device's icon, glowing while it is on, and one value.
 ##              A press toggles the main entity, holding it brings the panel to you.
-##   SHORTCUTS  a few steps away, or pointed at from further: a bubble per entity
-##              around the orb. A press runs the entity's shortcut (toggle, play, ...).
+##   SHORTCUTS  pointed at from beyond reach: a bubble per entity around the orb.
+##              A press runs the entity's shortcut (toggle, play, ...).
 ##   TOUCH      within reach: a panel of physical controls, push buttons and sliders,
 ##              readings as tiles, settings and diagnostics folded below. Pressing an
 ##              entity opens its full widget beside the panel.
@@ -31,8 +31,8 @@ enum Stage {ORB, SHORTCUTS, TOUCH}
 
 ## Arm's reach plus a little: closer than this the touch panel shows.
 const TOUCH_DISTANCE = 0.9
-## Closer than this the shortcuts show without pointing at the card.
-const SHORTCUT_DISTANCE = 2.5
+## How fast the distant views turn to face the user.
+const FACING_SPEED = 8.0
 ## Extra distance before going back a stage, so standing at a border doesn't flicker.
 const HYSTERESIS = 0.15
 ## How long the shortcuts stay after the ray left the card.
@@ -82,6 +82,9 @@ var _collision: CollisionShape3D
 var _views := {}
 var _views_queued := false
 var _distant_scale := 1.0
+## Rotation of the distant views in the card's frame, turning them toward the user's
+## head so they are as easy to point at from the side as from the front.
+var _facing := Basis()
 
 ## The full widget opened from the touch panel, with its close button.
 var _popout: Node3D = null
@@ -89,10 +92,13 @@ var _popout_root: Node3D
 var _popout_close: Button3D
 var _layout_timer := 0.0
 
-## Rays on the card or its children. Enter and leave both bubble up from whatever
-## part is hit, and a new part is entered before the old one is left.
-var _hover_count := 0
-var _hover_left_at := -INF
+## Rays that entered the card or one of its parts. Enter events always bubble up to
+## the card, but leave events don't reliably (a press resets the pointer's hover
+## without one, a rebuilt part leaves with no target), so whether a ray is still on
+## the card is asked of the ray itself every frame, see _update_pointed().
+var _rays: Array = []
+## When a ray was last on the card, for the grace after it left.
+var _pointed_at := -INF
 ## Brought in front of the user by holding the orb.
 var _summoned := false
 ## Where the card rests while it is brought in front of the user (summoned or its
@@ -150,6 +156,7 @@ func _process(delta):
 			_move_tween.kill()
 	_update_marker()
 
+	_update_pointed()
 	var target = _target_stage()
 	if target != stage:
 		_set_stage(target)
@@ -394,7 +401,8 @@ func _target_stage() -> int:
 	var distance = _distance()
 	if distance <= TOUCH_DISTANCE + (HYSTERESIS if stage == Stage.TOUCH else 0.0):
 		return Stage.TOUCH
-	if distance <= SHORTCUT_DISTANCE + (HYSTERESIS if stage != Stage.ORB else 0.0) || is_hovered():
+	# Only pointing opens the shortcuts: walking past a card shouldn't change it
+	if is_hovered():
 		return Stage.SHORTCUTS
 	return Stage.ORB
 
@@ -407,15 +415,34 @@ func _distance() -> float:
 	return camera.global_position.distance_to(global_position)
 
 func is_hovered() -> bool:
-	return _hover_count > 0 || Time.get_ticks_msec() / 1000.0 - _hover_left_at < HOVER_GRACE
+	return Time.get_ticks_msec() / 1000.0 - _pointed_at < HOVER_GRACE
 
-func _on_ray_enter(_event):
-	_hover_count += 1
+func _on_ray_enter(event):
+	if event != null && is_instance_valid(event.ray) && !_rays.has(event.ray):
+		_rays.append(event.ray)
+		_pointed_at = Time.get_ticks_msec() / 1000.0
 
-func _on_ray_leave(_event):
-	_hover_count = maxi(_hover_count - 1, 0)
-	if _hover_count == 0:
-		_hover_left_at = Time.get_ticks_msec() / 1000.0
+## Keeps the rays still on the card and drops the others.
+func _update_pointed():
+	for ray in _rays.duplicate():
+		if is_instance_valid(ray) && _ray_on_card(ray):
+			_pointed_at = Time.get_ticks_msec() / 1000.0
+		else:
+			_rays.erase(ray)
+
+## Whether [param ray] points at the card, or holds trigger or grip on a part of it:
+## turning a knob keeps the shortcuts open even when the ray drifts off.
+func _ray_on_card(ray: RayCast3D) -> bool:
+	var pointer = ray.get_meta("pointer") if ray.has_meta("pointer") else null
+	if is_instance_valid(pointer):
+		if pointer.is_pressed && _is_part(pointer.press_target):
+			return true
+		if pointer.is_grabbed && _is_part(pointer.grab_target):
+			return true
+	return ray.enabled && ray.is_colliding() && _is_part(ray.get_collider())
+
+func _is_part(node) -> bool:
+	return node is Node && is_instance_valid(node) && (node == self || is_ancestor_of(node))
 
 func _set_stage(new_stage: int):
 	if new_stage != Stage.TOUCH:
@@ -435,17 +462,40 @@ func _show_stage():
 	_update_settings_position()
 
 ## Distant stages grow with the distance, the touch panel keeps its size.
+## They also turn to face the user's head, upright.
 func _update_distant_scale(delta: float):
 	var target = 1.0
 	if stage != Stage.TOUCH && forced_stage == null:
 		target = clampf(_distance() / DISTANT_SCALE_START, 1.0, MAX_DISTANT_SCALE)
-	if is_equal_approx(target, _distant_scale):
+	var target_facing = _target_facing()
+
+	var scale_changed = !is_equal_approx(target, _distant_scale)
+	var facing_changed = !_facing.is_equal_approx(target_facing)
+	if !scale_changed && !facing_changed:
 		return
 	_distant_scale = move_toward(_distant_scale, target, delta * 2.0)
+	_facing = _facing.slerp(target_facing, minf(delta * FACING_SPEED, 1.0)).orthonormalized()
+	_apply_distant_transforms()
+	_update_collision()
+
+## The rotation, in the card's frame, that turns the views' front (+z) to the user's head.
+func _target_facing() -> Basis:
+	if forced_stage != null:
+		return Basis()
+	var camera = App.camera if is_instance_valid(App.camera) else get_viewport().get_camera_3d()
+	if camera == null:
+		return _facing
+	var to_camera = camera.global_position - global_position
+	# Straight above or below there is no upright way to face the head
+	if to_camera.length_squared() < 0.0001 || absf(to_camera.normalized().y) > 0.99:
+		return _facing
+	var card_rotation = Basis(global_transform.basis.get_rotation_quaternion())
+	return card_rotation.inverse() * Basis.looking_at(to_camera, Vector3.UP, true)
+
+func _apply_distant_transforms():
 	for key in _views:
 		if key != Stage.TOUCH:
-			_views[key].scale = Vector3.ONE * _distant_scale
-	_update_collision()
+			_views[key].basis = _facing * Basis.from_scale(Vector3.ONE * _distant_scale)
 
 ## The card's own collision, for grabbing it, covers the shown view.
 func _update_collision():
@@ -453,9 +503,12 @@ func _update_collision():
 	if view == null:
 		return
 	var bounds: Rect2 = view.bounds
-	var factor = _distant_scale if stage != Stage.TOUCH else 1.0
+	var distant = stage != Stage.TOUCH
+	var factor = _distant_scale if distant else 1.0
+	var turn = _facing if distant else Basis()
 	_collision.shape.size = Vector3(maxf(bounds.size.x * factor, 0.01), maxf(bounds.size.y * factor, 0.01), CARD_DEPTH)
-	_collision.position = Vector3(bounds.get_center().x * factor, bounds.get_center().y * factor, view.back - CARD_DEPTH / 2)
+	var center = Vector3(bounds.get_center().x * factor, bounds.get_center().y * factor, view.back - CARD_DEPTH / 2)
+	_collision.transform = Transform3D(turn, turn * center)
 
 func _rebuild():
 	close_popout()
@@ -464,10 +517,6 @@ func _rebuild():
 
 func _rebuild_views():
 	_views_queued = false
-	# Leave events of freed parts never arrive: start counting again, the grace keeps
-	# the shortcuts up if the ray is still on the card.
-	_hover_count = 0
-	_hover_left_at = Time.get_ticks_msec() / 1000.0
 	for key in _views:
 		remove_child(_views[key])
 		_views[key].queue_free()
@@ -478,8 +527,7 @@ func _rebuild_views():
 	}
 	for key in _views:
 		add_child(_views[key])
-		if key != Stage.TOUCH:
-			_views[key].scale = Vector3.ONE * _distant_scale
+	_apply_distant_transforms()
 	_show_stage()
 
 func _watch_states():

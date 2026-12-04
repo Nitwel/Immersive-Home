@@ -1,6 +1,6 @@
 extends Node3D
-## Checks the device card: which stage it shows at which distance, that pointing at
-## it from afar brings up the shortcuts, what it shows of each entity and that its
+## Checks the device card: which stage it shows at which distance, that only pointing
+## at it brings up the shortcuts, that it faces the user from afar, what it shows of each entity and that its
 ## options round-trip. Run headless:
 ##   godot --headless res://test/content/entities/device_card_check.tscn
 ## Prints a PASS or FAIL line per check and quits with the number of failures.
@@ -70,7 +70,7 @@ func _check_stages():
 	add_child(card)
 	card.set_options({"title": "Plug", "children": CHILDREN})
 
-	for distance in [[5.0, card.Stage.ORB], [2.0, card.Stage.SHORTCUTS], [0.6, card.Stage.TOUCH]]:
+	for distance in [[5.0, card.Stage.ORB], [2.0, card.Stage.ORB], [0.6, card.Stage.TOUCH]]:
 		card.position = Vector3(0, 0, -distance[0])
 		await get_tree().process_frame
 		_check(card.stage == distance[1], "at %.1f m the card shows stage %d (got %d)" % [distance[0], distance[1], card.stage])
@@ -79,22 +79,52 @@ func _check_stages():
 	await get_tree().process_frame
 	_check(card.stage == card.Stage.TOUCH, "just past arm's reach the panel stays (hysteresis)")
 
+	# A ray from the head straight at the card
 	card.position = Vector3(0, 0, -5)
+	var ray = RayCast3D.new()
+	ray.target_position = Vector3(0, 0, -10)
+	add_child(ray)
+	var enter = EventPointer.new()
+	enter.ray = ray
+	for i in 3:
+		await get_tree().physics_frame
+	_check(ray.get_collider() == card || card.is_ancestor_of(ray.get_collider()), "the test ray hits the card")
+	card._on_ray_enter(enter)
 	await get_tree().process_frame
-	card._on_ray_enter(null)
 	await get_tree().process_frame
 	_check(card.stage == card.Stage.SHORTCUTS, "pointing at it from far shows the shortcuts")
-	card._on_ray_leave(null)
-	await get_tree().process_frame
+	for i in 30:
+		await get_tree().process_frame
+	_check(card.stage == card.Stage.SHORTCUTS, "they stay open while the ray is on them")
+
+	# The ray enters again without having left, as after a press, then points away:
+	# no leave event ever comes
+	card._on_ray_enter(enter)
+	ray.rotation_degrees = Vector3(0, 60, 0)
+	for i in 3:
+		await get_tree().physics_frame
 	_check(card.stage == card.Stage.SHORTCUTS, "they stay a moment after the ray left")
-	card._hover_left_at = -INF
+	card._pointed_at = -INF
 	await get_tree().process_frame
-	_check(card.stage == card.Stage.ORB, "then it is an orb again")
+	await get_tree().process_frame
+	_check(card.stage == card.Stage.ORB, "then it is an orb again, though no leave event came")
+	ray.queue_free()
+
+	# Seen from the side, the orb turns to the user's head; its collision turns along
+	card.position = Vector3(-3, 0, -3)
+	await get_tree().create_timer(1.0).timeout
+	var orb_view = card._views[card.Stage.ORB]
+	var front = orb_view.global_transform.basis.z.normalized()
+	var to_head = (camera.global_position - orb_view.global_position).normalized()
+	_check(front.dot(to_head) > 0.99, "the orb faces the user from the side (%.3f)" % front.dot(to_head))
+	var collision_front = card._collision.global_transform.basis.z.normalized()
+	_check(collision_front.dot(to_head) > 0.99, "and so does what the ray hits (%.3f)" % collision_front.dot(to_head))
+	card.position = Vector3(0, 0, -5)
 
 	# Scaling the card must not change how far away it counts
 	for card_scale in [0.5, 3.0]:
 		card.scale = Vector3.ONE * card_scale
-		for distance in [[5.0, card.Stage.ORB], [2.0, card.Stage.SHORTCUTS], [0.6, card.Stage.TOUCH]]:
+		for distance in [[5.0, card.Stage.ORB], [2.0, card.Stage.ORB], [0.6, card.Stage.TOUCH]]:
 			card.position = Vector3(0, 0, -distance[0])
 			await get_tree().process_frame
 			_check(card.stage == distance[1], "scaled %.1fx, at %.1f m the card shows stage %d (got %d)" % [card_scale, distance[0], distance[1], card.stage])
