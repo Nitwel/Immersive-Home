@@ -18,6 +18,7 @@ import random
 from .geometry import FloorGeometry
 from .particle_filter import ParticleFilter
 from .sensors import BleSensorModel, Detection, EmptyArea, MmwaveSensor, PresenceSensor, TargetSensor
+from .zones import zone_share
 
 # Roughly how long a reading stays the same evidence: Bermuda smooths over a few
 # seconds, so a held reading is worth step / READING_CORRELATION of a new one.
@@ -48,10 +49,18 @@ class Localizer:
         attenuation: float = 3.0,
         particle_count: int = 300,
         seed: int | None = None,
+        calibration: dict | None = None,
     ) -> None:
         self.geometry = FloorGeometry(plan)
+        # Fitted from spots recorded on the Immersive Home page, see calibration.fit
+        calibration = calibration or {}
+        scanner_offsets = calibration.get("scanner_offsets") or {}
+        extra = {"device_offsets": calibration.get("device_offsets") or {}}
+        if calibration.get("wall_loss") is not None:
+            extra["wall_loss"] = float(calibration["wall_loss"])
         self.sensors: list[BleSensorModel] = [
-            BleSensorModel(s["device_id"], tuple(s["position"]), s["targets"], attenuation=attenuation)
+            BleSensorModel(s["device_id"], tuple(s["position"]), s["targets"], attenuation=attenuation,
+                           offset=float(scanner_offsets.get(s["device_id"], 0.0)), **extra)
             for s in scanners
         ]
         self.mmwave: list[MmwaveSensor] = []
@@ -183,6 +192,32 @@ class Localizer:
             )
 
         return estimates
+
+    def zone_shares(self, zones: list[dict]) -> dict[str, dict[str, float]]:
+        """{tracked device: {zone id: share of its particles in the zone}} of the devices
+        followed right now, `zones` as in zones.ZonePresence. Run it right after step(),
+        in the same thread."""
+        polygons = [(zone["id"], [tuple(p) for p in zone["polygon"]]) for zone in zones]
+        return {
+            target: {
+                zone_id: zone_share(particle_filter.positions, particle_filter.log_weights, polygon)
+                for zone_id, polygon in polygons
+            }
+            for target, particle_filter in self.filters.items()
+        }
+
+    def sensing_rooms(self) -> set[str]:
+        """The names of the rooms a presence sensor senses someone in: the room a little
+        in front of it (cards on a wall sit on the wall line), below it on the ceiling."""
+        rooms = set()
+        for sensor in self.mmwave:
+            if not isinstance(sensor, PresenceSensor) or not _senses(sensor):
+                continue
+            fx, fz = sensor.facing or (0.0, 0.0)
+            index = self.geometry.room_at((sensor.position[0] + fx * 0.3, sensor.position[2] + fz * 0.3))
+            if index != -1:
+                rooms.add(self.geometry.rooms[index]["name"])
+        return rooms
 
     def debug(self, particles: int = 60) -> dict:
         """What the localization works with right now, for the debug view. Run it right

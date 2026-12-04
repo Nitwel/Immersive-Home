@@ -11,7 +11,41 @@
       "already_configured": "This headset is already set up."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Immersive Home",
+        "description": "Every room of your floor plan is a device in Home Assistant, in the area named like the room. Change a room's area on its device page.",
+        "data": {
+          "assign_areas": "Assign areas to placed devices"
+        },
+        "data_description": {
+          "assign_areas": "Devices you place in a room in the app that have no area yet get the area of that room."
+        }
+      }
+    }
+  },
   "issues": {
+    "distance_sensors_disabled": {
+      "title": "Bermuda's distance sensors are turned off",
+      "description": "Immersive Home locates your phones and watches with Bermuda's \"Distance to …\" sensors, but none of them are turned on ({count} are disabled). Open Settings → Devices & services → Bermuda BLE, open each device you want to track and turn on its \"Distance to …\" sensors."
+    },
+    "distance_sensors_partly_disabled": {
+      "title": "Some of Bermuda's distance sensors are turned off",
+      "description": "These tracked devices have their \"Distance to …\" sensors turned off for some placed scanners: {devices}. Turn them on in Bermuda BLE, so every scanner helps locate the devices."
+    },
+    "scanners_not_placed": {
+      "title": "Bluetooth scanners aren't placed",
+      "description": "Bermuda measures distances to these scanners, but they aren't placed in your rooms in the Immersive Home app: {scanners}. Place each scanner's device where it is, in the app or on the Scanners tab of the Immersive Home page in the sidebar, so it can be used to locate your devices."
+    },
+    "scanners_without_device": {
+      "title": "Bluetooth scanners have no matching device",
+      "description": "Bermuda measures distances to these scanners, but no device has their name: {scanners}. A scanner is found by the name at the end of its \"Distance to …\" sensors. If you renamed a scanner after Bermuda created its sensors, rename the sensors to match."
+    },
+    "no_doors": {
+      "title": "Your floor plan has no doors",
+      "description": "Immersive Home locates your devices room by room, and people can only move between rooms through doors. Without doors, the dots stick in their rooms. Add the doors between your rooms in the app's room setup."
+    },
     "yaml_not_needed": {
       "title": "Immersive Home no longer needs YAML",
       "description": "Immersive Home is now set up from the UI, and your configuration was imported. Remove the `immersive_home:` line from your configuration.yaml file and restart Home Assistant."

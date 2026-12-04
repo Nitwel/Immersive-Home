@@ -56,13 +56,63 @@ class Device:
         self.version = version
         self.platform = platform
         self.room: str | None = None
+        # Open websocket connections the headset registered on
+        self.connections = 0
 
         self._callbacks: set[Callable[[], None]] = set()
+        # Called with {message, title} to show a notification in the headset
+        self._notifiers: list[Callable[[dict[str, Any]], None]] = []
+
+    @property
+    def connected(self) -> bool:
+        return self.connections > 0
+
+    @property
+    def can_notify(self) -> bool:
+        """Whether the headset listens for notifications: connected, with an app that
+        shows them."""
+        return bool(self._notifiers)
 
     @callback
     def set_room(self, room: str) -> None:
         self.room = room
         self.publish_updates()
+
+    @callback
+    def connection_opened(self) -> Callable[[], None]:
+        """Counts a connection the headset registered on. Returns a function to call
+        when it closes."""
+        self.connections += 1
+        self.publish_updates()
+
+        @callback
+        def closed() -> None:
+            self.connections = max(0, self.connections - 1)
+            self.publish_updates()
+
+        return closed
+
+    @callback
+    def add_notifier(self, notifier: Callable[[dict[str, Any]], None]) -> Callable[[], None]:
+        """Registers a connection that shows notifications. Returns a function that
+        removes it again."""
+        self._notifiers.append(notifier)
+        self.publish_updates()
+
+        @callback
+        def remove() -> None:
+            if notifier in self._notifiers:
+                self._notifiers.remove(notifier)
+                self.publish_updates()
+
+        return remove
+
+    @callback
+    def notify(self, message: str, title: str | None = None) -> bool:
+        """Shows a notification in the headset. False if it doesn't listen for any."""
+        for notifier in list(self._notifiers):
+            notifier({"message": message, "title": title})
+        return bool(self._notifiers)
 
     @callback
     def add_callback(self, update_callback: Callable[[], None]) -> Callable[[], None]:

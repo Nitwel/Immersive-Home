@@ -70,7 +70,7 @@ def unplaced_scanners(plan: dict, devices: list[dict]) -> list[dict]:
             if name:
                 measured.setdefault(slug(name), name)
 
-    placements = _placements(plan, devices)
+    placed = placements(plan, devices)
     by_name = {slug(device.get("name") or ""): str(device["id"]) for device in devices}
 
     result = []
@@ -78,9 +78,74 @@ def unplaced_scanners(plan: dict, devices: list[dict]) -> list[dict]:
         device_id = by_name.get(scanner_slug)
         if device_id is None:
             result.append({"name": name, "reason": "no device"})
-        elif device_id not in placements:
+        elif device_id not in placed:
             result.append({"name": name, "reason": "not placed"})
     return result
+
+
+PLACED_BY_RANK = {0: "entity", 1: "card", 2: "marker"}
+
+
+def scanner_list(plan: dict | None, devices: list[dict]) -> list[dict]:
+    """Every scanner Bermuda measures distances to, placed or not, for placing them on
+    the page in Home Assistant: [{name, device_id (None if no device has its name),
+    targets: [distance sensor entity ids], placed: None or {position: [x, y, z],
+    how: "card" | "marker" | "entity", card: [x, y, z] of its device card or None}}],
+    sorted by name. "marker": at its device card's marker (device_offset), "entity":
+    one of its entities is placed on its own."""
+    targets: dict[str, list[str]] = {}
+    names: dict[str, str] = {}
+    for device in devices:
+        for entity in device.get("entities") or []:
+            name = scanner_name_of(str(entity.get("id", "")), entity.get("name"))
+            if name:
+                names.setdefault(slug(name), name)
+                targets.setdefault(slug(name), []).append(str(entity["id"]))
+
+    plan = plan or {}
+    placed_devices = placements(plan, devices)
+    cards = {
+        str(entity.get("id", ""))[len(CARD_PREFIX):]: entity
+        for entity in plan.get("entities") or []
+        if str(entity.get("id", "")).startswith(CARD_PREFIX)
+    }
+    by_name = {slug(device.get("name") or ""): device for device in devices}
+
+    result = []
+    for scanner_slug, measured_name in names.items():
+        device = by_name.get(scanner_slug)
+        device_id = str(device["id"]) if device else None
+        placed = None
+        if device_id in placed_devices:
+            placement = placed_devices[device_id]
+            card = cards.get(device_id)
+            placed = {
+                "position": [round(v, 3) for v in placement["position"]],
+                "how": PLACED_BY_RANK[placement["rank"]],
+                "card": [round(float(v), 3) for v in card["position"]] if card else None,
+            }
+        result.append({
+            "name": str(device.get("name") or measured_name) if device else measured_name,
+            "device_id": device_id,
+            "targets": sorted(targets[scanner_slug]),
+            "placed": placed,
+        })
+    return sorted(result, key=lambda scanner: scanner["name"].lower())
+
+
+def unrotate_yxz(rotation, vector) -> tuple[float, float, float]:
+    """The inverse of rotate_yxz: `vector` in the frame turned by `rotation`."""
+    rx, ry, rz = (float(v) for v in rotation)
+    x, y, z = (float(v) for v in vector)
+
+    # Y back, then X, then Z
+    cy, sy = math.cos(-ry), math.sin(-ry)
+    x, z = x * cy + z * sy, -x * sy + z * cy
+    cx, sx = math.cos(-rx), math.sin(-rx)
+    y, z = y * cx - z * sx, y * sx + z * cx
+    cz, sz = math.cos(-rz), math.sin(-rz)
+    x, y = x * cz - y * sz, x * sz + y * cz
+    return (x, y, z)
 
 
 def rotate_yxz(rotation, vector) -> tuple[float, float, float]:
@@ -117,24 +182,24 @@ def discover(plan: dict, devices: list[dict]) -> list[dict]:
             if scanner:
                 distance_sensors.setdefault(scanner, {})[device_id] = str(entity["id"])
 
-    placements = _placements(plan, devices)
+    placed = placements(plan, devices)
     scanners = []
     for device in devices:
         device_id = str(device["id"])
         targets = distance_sensors.get(slug(device.get("name") or ""), {})
-        if not targets or device_id not in placements:
+        if not targets or device_id not in placed:
             continue
         scanners.append({
             "device_id": device_id,
             "name": device_names[device_id],
-            "position": placements[device_id]["position"],
+            "position": placed[device_id]["position"],
             "targets": dict(targets),
             "target_names": {target: device_names.get(target, target) for target in targets},
         })
     return scanners
 
 
-def _placements(plan: dict, devices: list[dict]) -> dict[str, dict]:
+def placements(plan: dict, devices: list[dict]) -> dict[str, dict]:
     """Where each placed device is: {device id: {position, rank}}, highest rank wins."""
     entity_devices = {
         str(entity.get("id", "")): str(device["id"])
@@ -205,12 +270,12 @@ def discover_mmwave(plan: dict, devices: list[dict]) -> list[dict]:
     entities is [entity id]; for "targets", {target number: (x entity, y entity)}.
     A device with both counts as a target sensor.
     """
-    placements = _placements(plan, devices)
+    placed = placements(plan, devices)
     sensors = []
 
     for device in devices:
         device_id = str(device["id"])
-        placement = placements.get(device_id)
+        placement = placed.get(device_id)
         if placement is None:
             continue
 

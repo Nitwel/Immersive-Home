@@ -6,6 +6,7 @@ import pytest
 
 from localization.discovery import scanner_name_of, unplaced_scanners
 from localization.localizer import Localizer
+from localization.room_sensor import room_sensor_values
 from localization.stabilizer import MAX_AGE, Stabilizer
 
 from test_localization import PLAN
@@ -65,6 +66,20 @@ def test_lost_devices_and_old_ones():
     assert stabilizer.update({"phone": estimate(1, 1)}, 1) == {"phone": estimate(1, 1)}, "the watch is lost"
     assert stabilizer.update({"phone": estimate(1.05, 1)}, MAX_AGE + 1) is not None, "sent again after a while"
     assert stabilizer.update({}, MAX_AGE + 2) == {}
+
+
+def test_room_sensor():
+    state, attributes = room_sensor_values({**estimate(1, 2, radius=0.8), "rooms": {"Kitchen": 0.82, "Living": 0.18}})
+    assert state == "Kitchen"
+    assert attributes == {"probability": 82, "rooms": {"Kitchen": 82, "Living": 18}, "x": 1, "z": 2, "radius": 0.8}
+
+
+def test_room_sensor_without_a_room():
+    assert room_sensor_values(None) == (None, {}), "no scanner hears it"
+    state, attributes = room_sensor_values({**estimate(1, 2), "room": None, "rooms": {}})
+    assert state is None, "outside every room"
+    assert attributes["probability"] is None
+    assert attributes["x"] == 1
 
 
 def test_scanner_names():
