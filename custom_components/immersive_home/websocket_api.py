@@ -30,6 +30,7 @@ from .calibration import Calibration, CalibrationError
 from .floor_plan import FloorPlan
 from .heatmap import Heatmap
 from .localization.calibration import MIN_SPOTS as CALIBRATION_MIN_SPOTS
+from .localization.mmwave_calibration import MIN_SPOTS as MMWAVE_MIN_SPOTS
 from .hub import REGISTRATION_FIELDS, Hub
 from .localization.plan_edits import (
     PlanEditError,
@@ -785,14 +786,28 @@ async def handle_remove_device(
 
 def _spot_summary(spot: dict) -> dict[str, Any]:
     readings = spot.get("readings") or {}
+    mmwave = spot.get("mmwave") or {}
     return {
         "id": spot["id"],
-        "device": spot["device"],
-        "device_name": spot.get("device_name") or spot["device"],
+        "device": spot.get("device"),
+        "device_name": spot.get("device_name") or spot.get("device"),
         "position": spot["position"],
         "at": spot.get("at"),
         "scanners": len(readings),
         "heard": sum(1 for reading in readings.values() if reading.get("distance") is not None),
+        "mmwave": len(mmwave),
+        "mmwave_seen": sum(1 for reading in mmwave.values() if reading.get("point")),
+        "mmwave_crowded": sum(1 for reading in mmwave.values() if not reading.get("point") and reading.get("crowded")),
+    }
+
+
+def _mmwave_evaluation(result: dict) -> dict[str, Any]:
+    """An mmWave sensor's calibration for the page, see mmwave_calibration.evaluate_sensor."""
+    fit = result["fit"]
+    return {
+        **{key: result[key] for key in ("id", "name", "placed", "applied", "spots", "stale", "shift", "turn",
+                                        "error_before", "error_after", "left_out", "results")},
+        "fit": {key: fit[key] for key in ("position", "facing", "mirrored", "rms", "mirror_known")} if fit else None,
     }
 
 
@@ -808,13 +823,18 @@ async def handle_get_calibration(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """The calibration of the Bluetooth localization, for its tab of the page:
+    """The calibration of the localization, for its tab of the page:
     {use, recording, min_spots, devices: [{id, name}] that can be recorded,
-    scanners: [{id, name, position}] placed, spots: [{id, device, device_name,
-    position, at, scanners, heard}], evaluation: None or {wall_loss, scanner_offsets:
-    [{id, name, offset}], device_offsets: [{id, name, offset}], rms_before, rms_after,
-    error_before, error_after, left_out, spots: {id: {before, after, error_before,
-    error_after}}}}. See localization/calibration.py."""
+    scanners: [{id, name, position}] placed, mmwave_sensors: [{id, name}] placed
+    that track people, min_mmwave_spots, spots: [{id, device (None: recorded for the
+    mmWave sensors only), device_name, position, at, scanners, heard, mmwave,
+    mmwave_seen, mmwave_crowded}], evaluation: None or {wall_loss (None without
+    enough Bluetooth spots), scanner_offsets: [{id, name, offset}], device_offsets:
+    [{id, name, offset}], rms_before, rms_after, error_before, error_after,
+    left_out, spots: {id: {before, after, error_before, error_after}}, mmwave:
+    [{id, name, placed, fit, applied, spots, stale, shift, turn, error_before,
+    error_after, left_out, results: {spot id: {before, after, error_before,
+    error_after}}}]}. See localization/calibration.py and mmwave_calibration.py."""
 
     calibration: Calibration = hass.data[DOMAIN]["calibration"]
     tracking: Tracking = hass.data[DOMAIN]["tracking"]
@@ -824,9 +844,10 @@ async def handle_get_calibration(
 
     measured = {target for scanner in tracking.scanners for target in scanner["targets"]}
     names = tracking.tracked_devices
+    mmwave_targets = [sensor for sensor in tracking.mmwave_sensors if sensor.get("kind") == "targets"]
     evaluation = None
     try:
-        evaluated = await calibration.async_evaluate(plan, floor_plan.revision, tracking.attenuation)
+        evaluated = await calibration.async_evaluate(plan, floor_plan.revision, tracking.attenuation, mmwave_targets)
     except Exception:  # noqa: BLE001 - a broken spot mustn't break the page
         evaluated = None
     if evaluated is not None:
@@ -836,8 +857,9 @@ async def handle_get_calibration(
             for scanner_id, reading in (spot.get("readings") or {}).items()
         }
         scanner_names.update({scanner["device_id"]: scanner.get("name") or scanner["device_id"] for scanner in tracking.scanners})
-        device_names = {spot["device"]: spot.get("device_name") or spot["device"] for spot in calibration.spots}
-        fit = evaluated["fit"]
+        device_names = {spot["device"]: spot.get("device_name") or spot["device"] for spot in calibration.ble_spots}
+        ble = evaluated["ble"] or {"fit": None, "spots": {}, **dict.fromkeys(("rms_before", "rms_after", "error_before", "error_after", "left_out"))}
+        fit = ble["fit"]
         evaluation = {
             "wall_loss": fit["wall_loss"] if fit else None,
             "scanner_offsets": [
@@ -848,13 +870,19 @@ async def handle_get_calibration(
                 {"id": device_id, "name": device_names.get(device_id, device_id), "offset": offset}
                 for device_id, offset in (fit or {}).get("device_offsets", {}).items()
             ],
-            **{key: evaluated[key] for key in ("rms_before", "rms_after", "error_before", "error_after", "left_out", "spots")},
+            **{key: ble[key] for key in ("rms_before", "rms_after", "error_before", "error_after", "left_out", "spots")},
+            "mmwave": [_mmwave_evaluation(result) for result in evaluated["mmwave"]],
         }
 
     connection.send_result(msg["id"], {
         "use": calibration.use,
         "recording": calibration.recording,
         "min_spots": CALIBRATION_MIN_SPOTS,
+        "min_mmwave_spots": MMWAVE_MIN_SPOTS,
+        "mmwave_sensors": [
+            {"id": sensor["device_id"], "name": sensor.get("name") or sensor["device_id"]}
+            for sensor in sorted(mmwave_targets, key=lambda sensor: str(sensor.get("name") or "").lower())
+        ],
         "devices": sorted(
             ({"id": device_id, "name": name} for device_id, name in names.items() if device_id in measured),
             key=lambda device: device["name"].lower(),
@@ -871,7 +899,8 @@ async def handle_get_calibration(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "immersive_home/calibration/record",
-        vol.Required("device_id"): str,
+        # None: only the mmWave sensors are read
+        vol.Optional("device_id"): vol.Any(str, None),
         vol.Required("position"): POINT_SCHEMA,
         vol.Optional("seconds", default=20): vol.All(int, vol.Range(min=3, max=120)),
     }
@@ -883,8 +912,9 @@ async def handle_record_calibration(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Record a spot: someone stands still at `position` [x, z] with the tracked
-    device, its distances are read for `seconds`. Answers once done: {spot}."""
+    """Record a spot: someone stands still at `position` [x, z], with the tracked
+    device if one is given; its distances and what the mmWave sensors that track
+    people see are read for `seconds`. Answers once done: {spot}."""
 
     calibration: Calibration = hass.data[DOMAIN]["calibration"]
     tracking: Tracking = hass.data[DOMAIN]["tracking"]
@@ -893,11 +923,11 @@ async def handle_record_calibration(
     if not isinstance(plan, dict):
         connection.send_error(msg["id"], "not_found", "There is no floor plan yet")
         return
-    device_id = msg["device_id"]
-    name = tracking.tracked_devices.get(device_id, device_id)
+    device_id = msg.get("device_id") or None
+    name = tracking.tracked_devices.get(device_id, device_id) if device_id else None
     try:
         spot = await calibration.async_record(plan, tracking.scanners, tracking.attenuation, device_id, name,
-                                              msg["position"], msg["seconds"])
+                                              msg["position"], msg["seconds"], tracking.mmwave_sensors)
     except CalibrationError as err:
         connection.send_error(msg["id"], "invalid", str(err))
         return

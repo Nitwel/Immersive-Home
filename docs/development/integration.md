@@ -52,6 +52,7 @@ There are two kinds of config entries, see `config_flow.py`:
 | `localizer.py` | Keeps the latest reading of every sensor and steps one particle filter per device. |
 | `stabilizer.py` | Decides which estimates are worth publishing, so the dots don't wobble. |
 | `calibration.py` | Fits scanner, device and wall losses from recorded spots. |
+| `mmwave_calibration.py` | Fits where an mmWave sensor that tracks people really is, which way it faces and the sign of its x, from recorded spots. |
 | `presence.py`, `room_sensor.py`, `zones.py` | Who is in which room or zone, and what the room sensors show. |
 | `areas.py` | Matches rooms to Home Assistant areas by name. |
 | `heatmap.py` | Seconds per grid cell, per day and per person. |

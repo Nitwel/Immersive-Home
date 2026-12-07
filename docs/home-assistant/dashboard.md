@@ -67,6 +67,16 @@ From 3 spots on, the tab shows the result:
 
 **Use the calibration for tracking** is on by default; turn it off to compare, the spots stay. The spots keep where the scanners were when they were recorded, so moving a scanner later doesn't spoil them, but record new spots near it. Delete a spot that went wrong, for example because you moved while it was recorded, with its button, or start over with **Clear calibration**.
 
+### mmWave Sensors
+
+An mmWave sensor that tracks people as points, like the HLK-LD2450, reports where it sees someone relative to itself. Where that is on the plan depends on where its device card is placed and which way the card faces, which is rarely exact, and firmwares differ in which side is +x. The same spots calibrate it:
+
+1. Place the sensor's device card on the wall where the sensor hangs, facing into the room.
+2. Record spots where the sensor sees you, with nobody else in front of it. Recording reads every placed sensor at each spot, so spots for your phone count too. To record for the sensors only, pick **None, mmWave sensors only** in **Device**.
+3. From 2 spots on, the tab shows how far the sensor is from its card and how far it is turned. From 3 spots that aren't in a line, it also tells whether its x axis is mirrored.
+
+On the plan, the grey wedge is where the card places the sensor, the green one where the spots put it; for the selected spot, squares show where the sensor saw you. A sensor whose spots disagree by more than 0.5 m isn't calibrated: one spot is probably wrong, delete it. Spots recorded before the card was moved more than 0.75 m or turned more than 30° are left out, so after moving a sensor, move its card and record new spots.
+
 ## Heatmap
 
 The heatmap colors the floor where people spent their time, from blue (a little) to red (most), and lists the time spent in each room. Choose today, the last 7 or the last 14 days, and everyone or one person.

@@ -218,15 +218,18 @@ class TargetSensor(MmwaveSensor):
     x (sideways) and a y (straight out) sensor, 0/0 while it tracks nobody there.
 
     The sign of x isn't settled across firmwares: positive x is taken as to the
-    sensor's right, looking out of it. X_TO_RIGHT flips it.
+    sensor's right, looking out of it. X_TO_RIGHT flips it; `mirrored` flips it for
+    one sensor, as its calibration found (mmwave_calibration.py).
     """
 
     REACH = 6.0
     X_TO_RIGHT = True
     UNITS = {"mm": 0.001, "cm": 0.01, "m": 1.0}
 
-    def __init__(self, sensor_id: str, position, facing, targets: dict[int, tuple[str, str]]) -> None:
+    def __init__(self, sensor_id: str, position, facing, targets: dict[int, tuple[str, str]],
+                 mirrored: bool = False) -> None:
         super().__init__(sensor_id, position, facing)
+        self.x_to_right = self.X_TO_RIGHT != mirrored
         self._axes: dict[str, tuple[int, str]] = {}
         for number, (x_entity, y_entity) in targets.items():
             self._axes[x_entity] = (number, "x")
@@ -270,7 +273,7 @@ class TargetSensor(MmwaveSensor):
     def detections(self) -> list[Point]:
         fx, fz = self.facing or (0.0, 1.0)
         # Looking along the facing with y up, the right is (-fz, fx).
-        rx, rz = (-fz, fx) if self.X_TO_RIGHT else (fz, -fx)
+        rx, rz = (-fz, fx) if self.x_to_right else (fz, -fx)
         return [
             (self.position[0] + fx * y + rx * x, self.position[2] + fz * y + rz * x)
             for x, y in self._tracked() or []

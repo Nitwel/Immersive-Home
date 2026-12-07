@@ -121,8 +121,10 @@ class Tracking:
         self._heatmap = heatmap
         # Fitted from spots recorded on the page, used while turned on
         self._calibration = calibration
-        # The placed scanners and Bermuda's attenuation, as the last setup found them
+        # The placed scanners, mmWave sensors and Bermuda's attenuation, as the last
+        # setup found them
         self._scanners: list[dict] = []
+        self._mmwave: list[dict] = []
         self._attenuation_used = DEFAULT_ATTENUATION
         # Who is in which zone, see localization.zones
         self._zone_tracker = ZonePresence()
@@ -220,6 +222,11 @@ class Tracking:
         return self._scanners
 
     @property
+    def mmwave_sensors(self) -> list[dict]:
+        """The placed mmWave sensors the last setup found, see discovery.discover_mmwave."""
+        return self._mmwave
+
+    @property
     def attenuation(self) -> float:
         """Bermuda's attenuation the last setup found."""
         return self._attenuation_used
@@ -264,6 +271,7 @@ class Tracking:
         mmwave = discover_mmwave(plan, devices) if plan else []
         attenuation = self._attenuation()
         self._scanners = scanners
+        self._mmwave = mmwave
         self._attenuation_used = attenuation
 
         tracked = {}
@@ -302,7 +310,7 @@ class Tracking:
         # Precomputing the wall grids takes a while.
         localizer = await self._hass.async_add_executor_job(
             lambda: Localizer(plan, scanners, mmwave, attenuation=attenuation,
-                              calibration=self._calibration.applied(plan, attenuation) if self._calibration else None)
+                              calibration=self._calibration.applied(plan, attenuation, mmwave) if self._calibration else None)
         )
         if generation != self._generation:
             return
