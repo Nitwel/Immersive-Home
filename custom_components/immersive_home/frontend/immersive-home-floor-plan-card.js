@@ -164,11 +164,16 @@ const debugPanelHtml = (data, where = "On the 2D card") => {
   for (const scanner of setup.unplaced_scanners || []) {
     checks.push(item("warn", scanner.reason === "no device"
       ? `Bermuda measures to <b>${escapeHtml(scanner.name)}</b>, but no device has that name: renamed after Bermuda created its sensors?`
-      : `<b>${escapeHtml(scanner.name)}</b> isn't placed in the house: place it in the headset, or on the Scanners tab of the Immersive Home page`));
+      : `<b>${escapeHtml(scanner.name)}</b> isn't placed in the house: place it in the headset, or on the Sensors tab of the Immersive Home page`));
   }
   checks.push(item(setup.tracked?.length ? "ok" : "bad",
     setup.tracked?.length ? `Tracked devices: ${names(setup.tracked)}` : "No tracked devices: no placed scanner has Bermuda distance sensors"));
   checks.push(item("ok", `${count(setup.mmwave || 0, "mmWave sensor", "mmWave sensors")} placed`));
+  for (const sensor of setup.unplaced_mmwave || []) {
+    checks.push(item(sensor.kind === "targets" ? "warn" : "ok", sensor.kind === "targets"
+      ? `mmWave sensor <b>${escapeHtml(sensor.name)}</b> isn't placed: place and turn it on the Sensors tab, or in the headset`
+      : `<b>${escapeHtml(sensor.name)}</b> senses presence but isn't placed. If it is an mmWave sensor, place it on the Sensors tab`));
+  }
   if (setup.attenuation) checks.push(item("ok", `Bermuda attenuation: ${setup.attenuation}`));
 
   const scanners = data.scanners || [];
@@ -3134,11 +3139,13 @@ class FloorPlan3DCardEditor extends FloorPlanCardEditorBase {
  *   walls. Each change goes to the integration on top of the floor plan's revision
  *   (immersive_home/floor_plan/edit_room, save_door, delete_door; plan_edits.py) and
  *   from there to the headsets.
- * - Scanners: the Bluetooth scanners Bermuda measures to, placed by clicking and
- *   dragging (immersive_home/scanners/list, floor_plan/place_device; discovery.py).
- * - Calibration: spots recorded while someone stood still with a tracked device, the
- *   calibration fitted from them and how well it locates them
- *   (immersive_home/calibration/*; localization/calibration.py).
+ * - Sensors: the Bluetooth scanners Bermuda measures to and the mmWave sensors,
+ *   placed by clicking and dragging, mmWave sensors turned by the handle at the tip of
+ *   their wedge (immersive_home/scanners/list, floor_plan/place_device; discovery.py).
+ * - Calibration: spots recorded while someone stood still with a tracked device or
+ *   alone in front of mmWave sensors, the calibration fitted from them and how well it
+ *   locates them (immersive_home/calibration/*; localization/calibration.py and
+ *   mmwave_calibration.py).
  * The tabs to place things on show a meter grid in the house frame (_gridSvg).
  * - Heatmap: where people spent their time, recorded by the integration (heatmap.py).
  * - Setup check: the tracking's debug view (debugSvg, debugPanelHtml), subscribed to
@@ -3151,7 +3158,7 @@ const PANEL_TAB_KEY = "immersive-home-panel-tab";
 const PANEL_TABS = [
   ["zones", "Zones", "mdi:vector-square"],
   ["rooms", "Rooms", "mdi:floor-plan"],
-  ["scanners", "Scanners", "mdi:bluetooth"],
+  ["scanners", "Sensors", "mdi:access-point"],
   ["calibration", "Calibration", "mdi:target"],
   ["heatmap", "Heatmap", "mdi:fire"],
   ["setup", "Setup check", "mdi:clipboard-check-outline"],
@@ -3162,6 +3169,17 @@ const HEAT_RELOAD = 60;
 const SCANNERS_RELOAD = 30;
 // How high a scanner is placed, meters, until its height is changed
 const SCANNER_HEIGHT = 1;
+// How high an mmWave sensor is placed, meters: Hi-Link recommends 1.5 to 2 m
+const MMWAVE_HEIGHT = 1.6;
+// Steps a sensor is turned in, degrees
+const FACING_STEP = 5;
+// What an mmWave sensor covers, as the tracking takes it (localization/sensors.py):
+// degrees to either side, meters out of its front (sensors that track people reach
+// further), meters around it on the ceiling
+const MMWAVE_HALF_ANGLE = 60;
+const MMWAVE_REACH = 5;
+const MMWAVE_TARGET_REACH = 6;
+const MMWAVE_CEILING_REACH = 3;
 // The meter grid shows every meter while meters are at least this many pixels apart
 const GRID_MIN_PIXELS = 12;
 // Tabs the meter grid is drawn on: the ones to place and draw things on
@@ -3209,6 +3227,10 @@ const MIN_ZONE_SIDE = 0.3;
 
 const snap = (value) => Math.round(value / SNAP) * SNAP;
 const polygonArea = (points) => Math.abs(signedArea(points)) / 2;
+// A direction on the floor [x, z] and its angle in degrees, as saved as device_facing
+// (discovery.facing_option): 0 faces +z, 90 faces +x.
+const facingDegrees = ([x, z]) => (((Math.atan2(x, z) * 180) / Math.PI) % 360 + 360) % 360;
+const facingVector = (degrees) => [Math.sin((degrees * Math.PI) / 180), Math.cos((degrees * Math.PI) / 180)];
 
 class ImmersiveHomePanel extends HTMLElement {
   constructor() {
@@ -3256,13 +3278,16 @@ class ImmersiveHomePanel extends HTMLElement {
     this._pendingRevision = null;
     this._selectedDoor = null;
     this._addingDoor = false;
-    // Scanners tab: immersive_home/scanners/list, reloaded while shown
+    // Sensors tab: immersive_home/scanners/list, reloaded while shown
     this._scanners = null;
     this._scannersError = null;
     this._scannersTimer = null;
     this._selectedScanner = null;
     this._placing = false;
     this._scannerHeight = SCANNER_HEIGHT;
+    this._sensorClip = `sensor-rooms-${Math.random().toString(36).slice(2, 8)}`;
+    // What the selected sensor sees, as last drawn: the plan is drawn again when it changes
+    this._liveKey = "";
     // Calibration tab: immersive_home/calibration/get, the spot to record next
     this._cal = null;
     this._calError = null;
@@ -3279,6 +3304,17 @@ class ImmersiveHomePanel extends HTMLElement {
     this._hass = hass;
     if (this._menu) this._menu.hass = hass;
     this._connect();
+    this._updateLive();
+  }
+
+  /** Draws the plan again when what the selected mmWave sensor sees changed. */
+  _updateLive() {
+    const scanner = this._tab === "scanners" && this._selectedScanner ? this._scanner(this._selectedScanner) : null;
+    const key = scanner?.mmwave?.targets ? JSON.stringify(this._livePoints(scanner).map((p) => p.map((v) => v.toFixed(2)))) : "";
+    if (key === this._liveKey) return;
+    this._liveKey = key;
+    // Not in the middle of a drag: it draws the plan itself
+    if (!this._drag) this._renderMap();
   }
 
   set narrow(narrow) {
@@ -4000,6 +4036,16 @@ class ImmersiveHomePanel extends HTMLElement {
       const position = scanner && this._scannerPosition(scanner);
       if (position) await this._placeScanner(scanner.device_id, [position[0], position[2]], height);
       else this._scannerHeight = height;
+    } else if (target.matches(".scanner-facing")) {
+      const degrees = Number(target.value);
+      const scanner = this._scanner(this._selectedScanner);
+      const position = scanner && this._scannerPosition(scanner);
+      if (!Number.isFinite(degrees) || !position) {
+        this._renderSide();
+        return;
+      }
+      target.blur();
+      await this._placeScanner(scanner.device_id, [position[0], position[2]], null, ((degrees % 360) + 360) % 360);
     } else if (target.matches(".cal-device")) {
       this._calDevice = target.value;
       target.blur();
@@ -4069,6 +4115,24 @@ class ImmersiveHomePanel extends HTMLElement {
     }
     if (event.target.closest(".remove-scanner")) {
       this._removeScanner(this._selectedScanner);
+      return;
+    }
+    const turn = event.target.closest("[data-turn]");
+    if (turn) {
+      const scanner = this._scanner(this._selectedScanner);
+      const position = scanner && this._scannerPosition(scanner);
+      const facing = scanner && this._scannerFacing(scanner);
+      if (position) {
+        // From the ceiling onto a wall: facing +z, to be turned from there
+        const degrees = (facing ? facingDegrees(facing) : 0) + Number(turn.dataset.turn);
+        await this._placeScanner(scanner.device_id, [position[0], position[2]], null, ((degrees % 360) + 360) % 360);
+      }
+      return;
+    }
+    if (event.target.closest(".scanner-facing-card")) {
+      const scanner = this._scanner(this._selectedScanner);
+      const position = scanner && this._scannerPosition(scanner);
+      if (position) await this._placeScanner(scanner.device_id, [position[0], position[2]], null, null);
       return;
     }
     const deleteDoor = event.target.closest("[data-delete-door]");
@@ -4340,6 +4404,14 @@ class ImmersiveHomePanel extends HTMLElement {
       const point = floor.map(snap);
       drag.moved = drag.moved || Math.hypot(point[0] - drag.start[0], point[1] - drag.start[1]) > 0.02;
       this._working.point = point;
+    } else if (drag.kind === "facing") {
+      const dx = floor[0] - drag.center[0];
+      const dz = floor[1] - drag.center[1];
+      if (Math.hypot(dx, dz) > 0.05) {
+        const degrees = (Math.round(facingDegrees([dx, dz]) / FACING_STEP) * FACING_STEP) % 360;
+        drag.moved = drag.moved || degrees !== drag.start;
+        this._working.facing = degrees;
+      }
     } else if (drag.kind === "room-corner") {
       this._working.polygon[drag.index] = this._snapCorner(floor);
       drag.moved = true;
@@ -4393,6 +4465,11 @@ class ImmersiveHomePanel extends HTMLElement {
 
     if (drag.kind === "scanner") {
       if (drag.moved) this._placeScanner(drag.id, this._working.point);
+      else this._stopEditing();
+      return;
+    }
+    if (drag.kind === "facing") {
+      if (drag.moved) this._placeScanner(drag.id, drag.center, null, this._working.facing);
       else this._stopEditing();
       return;
     }
@@ -4631,10 +4708,17 @@ class ImmersiveHomePanel extends HTMLElement {
   /** Where the scanner is drawn [x, y, z], as dragged while it is; null if not placed. */
   _scannerPosition(scanner) {
     if (this._working?.scanner === scanner.device_id) {
-      const y = scanner.placed ? scanner.placed.position[1] : this._scannerHeight;
+      const y = scanner.placed ? scanner.placed.position[1] : this._newSensorHeight(scanner);
       return [this._working.point[0], y, this._working.point[1]];
     }
     return scanner.placed ? scanner.placed.position.map(Number) : null;
+  }
+
+  /** The way an mmWave sensor faces [x, z], as turned while it is; null if it looks
+   * down from the ceiling, or isn't placed. */
+  _scannerFacing(scanner) {
+    if (this._working?.scanner === scanner.device_id && this._working.facing != null) return facingVector(this._working.facing);
+    return scanner.placed?.facing || null;
   }
 
   _roomAt(point) {
@@ -4643,7 +4727,7 @@ class ImmersiveHomePanel extends HTMLElement {
 
   _scannersSvg(angle, u) {
     const f = (n) => Number(n).toFixed(3);
-    return (this._scanners || []).flatMap((scanner) => {
+    const sensors = (this._scanners || []).flatMap((scanner) => {
       const position = this._scannerPosition(scanner);
       if (!position) return [];
       const [x, , z] = position;
@@ -4655,22 +4739,85 @@ class ImmersiveHomePanel extends HTMLElement {
         card = `<line class="scanner-link" x1="${f(at[0])}" y1="${f(at[2])}" x2="${f(x)}" y2="${f(z)}"></line>
           <rect class="scanner-card" x="${f(at[0] - u * 0.8)}" y="${f(at[2] - u * 0.8)}" width="${f(u * 1.6)}" height="${f(u * 1.6)}"><title>Its card in the app</title></rect>`;
       }
-      return [`<g class="scanner${selected ? " selected" : ""}${scanner.hears ? "" : " silent"}" data-scanner="${escapeHtml(scanner.device_id)}">
+      // mmWave sensors: what they cover, as far as they reach and cut to the rooms, as
+      // the tracking takes it (sensors.py); turned by the handle in front of them
+      let wedge = "";
+      let live = "";
+      const facing = scanner.mmwave && this._scannerFacing(scanner);
+      if (facing) {
+        const [fx, fz] = facing;
+        const reach = scanner.mmwave.kind === "targets" ? MMWAVE_TARGET_REACH : MMWAVE_REACH;
+        const arc = [];
+        for (let a = -MMWAVE_HALF_ANGLE; a <= MMWAVE_HALF_ANGLE; a += 7.5) {
+          const c = Math.cos((a * Math.PI) / 180);
+          const s = Math.sin((a * Math.PI) / 180);
+          arc.push(`${f(x + (fx * c - fz * s) * reach)},${f(z + (fz * c + fx * s) * reach)}`);
+        }
+        // The handle stays as far out on screen at any zoom, but not beyond the reach
+        const r = Math.min(u * 9, reach);
+        const tip = [x + fx * r, z + fz * r];
+        wedge = `<polygon class="scanner-wedge" clip-path="url(#${this._sensorClip})" points="${f(x)},${f(z)} ${arc.join(" ")}"><title>What it covers: ${reach} m, ±${MMWAVE_HALF_ANGLE}°</title></polygon>
+          ${selected ? `<line class="scanner-facing-line" x1="${f(x)}" y1="${f(z)}" x2="${f(tip[0])}" y2="${f(tip[1])}"></line>
+          <circle class="scanner-facing-handle" data-facing-handle="${escapeHtml(scanner.device_id)}" cx="${f(tip[0])}" cy="${f(tip[1])}" r="${f(u * 1.2)}"><title>Drag to turn it</title></circle>` : ""}`;
+
+        // What a selected sensor that tracks people sees right now, where it would be
+        // with the sensor placed and turned as drawn
+        if (selected) {
+          live = this._livePoints(scanner).map(([px, py]) => {
+            const hx = x + fx * py - fz * px;
+            const hz = z + fz * py + fx * px;
+            return `<circle class="scanner-live" cx="${f(hx)}" cy="${f(hz)}" r="${f(Math.max(u * 1.3, 0.12))}"><title>Someone it sees now</title></circle>`;
+          }).join("");
+        }
+      } else if (scanner.mmwave?.kind === "presence" && scanner.placed) {
+        // On the ceiling: a circle below it
+        wedge = `<circle class="scanner-wedge" clip-path="url(#${this._sensorClip})" cx="${f(x)}" cy="${f(z)}" r="${MMWAVE_CEILING_REACH}"></circle>`;
+      }
+      const active = scanner.hears || scanner.mmwave?.sees;
+      return [`<g class="scanner${scanner.mmwave ? " mmwave" : ""}${selected ? " selected" : ""}${active ? "" : " silent"}" data-scanner="${escapeHtml(scanner.device_id)}">
         ${card}
+        ${wedge}
         <circle class="scanner-reach" cx="${f(x)}" cy="${f(z)}" r="${f(u * 2.6)}"></circle>
         <circle class="scanner-dot" cx="${f(x)}" cy="${f(z)}" r="${f(u * 1.4)}"><title>${escapeHtml(scanner.name)}: drag to move it</title></circle>
         <text class="scanner-name" transform="translate(${f(x)} ${f(z)}) rotate(${-angle})" y="${f(u * 4.4)}" style="font-size:${f(u * 1.9)}px">${escapeHtml(scanner.name)}</text>
+        ${live}
       </g>`];
-    }).join("");
+    });
+    // The sensors don't see through walls: their areas are cut to the rooms.
+    const clip = `<clipPath id="${this._sensorClip}">${(this._plan?.rooms || []).map((room) => `<polygon points="${svgPoints(room.polygon)}"></polygon>`).join("")}</clipPath>`;
+    return clip + sensors.join("");
+  }
+
+  /** The points a sensor that tracks people sees right now, [x to its right, y out of
+   * its front] in meters, from its target entities' states as TargetSensor reads them;
+   * its x reversed when its calibration found it mirrored. */
+  _livePoints(scanner) {
+    const targets = scanner.mmwave?.targets;
+    if (!targets || !this._hass) return [];
+    const meters = (entityId) => {
+      const state = this._hass.states[entityId];
+      const value = Number(state?.state);
+      if (!state || state.state === "" || !Number.isFinite(value)) return null;
+      return value * ({ mm: 0.001, cm: 0.01, m: 1 }[state.attributes?.unit_of_measurement] ?? 0.001);
+    };
+    const points = [];
+    for (const [xEntity, yEntity] of targets) {
+      const x = meters(xEntity);
+      const y = meters(yEntity);
+      // 0, 0 is a target it doesn't track
+      if (x === null || y === null || (Math.abs(x) < 1e-3 && Math.abs(y) < 1e-3)) continue;
+      points.push([scanner.mmwave.mirrored ? -x : x, y]);
+    }
+    return points;
   }
 
   _scannersHtml() {
-    const intro = `<div class="heading">Bluetooth scanners</div>
-      <p class="hint">The scanners Bermuda measures distances to, like ESPHome Bluetooth proxies. Phones and watches are located from their distances to the placed scanners, so place each where it is.</p>`;
+    const intro = `<div class="heading">Sensors</div>
+      <p class="hint">The Bluetooth scanners Bermuda measures distances to, like ESPHome Bluetooth proxies, and the mmWave sensors. Phones and watches are located from their distances to the placed scanners, people from what the mmWave sensors see, so place each where it is and turn mmWave sensors the way they face.</p>`;
     if (this._scannersError) return `${intro}<p class="hint">${escapeHtml(this._scannersError)}</p>`;
     if (!this._scanners) return `${intro}<p class="hint">Loading…</p>`;
     if (!this._scanners.length) {
-      return `${intro}<p class="hint">No scanners yet. Install Bermuda and enable its <b>Distance to</b> sensors of your phones and watches, one per scanner.</p>`;
+      return `${intro}<p class="hint">No sensors yet. Install Bermuda and enable its <b>Distance to</b> sensors of your phones and watches, one per scanner. mmWave sensors show up once they have a presence or occupancy sensor, or target x and y sensors (LD2450).</p>`;
     }
 
     const rows = this._scanners.map((scanner) => {
@@ -4684,11 +4831,12 @@ class ImmersiveHomePanel extends HTMLElement {
       const room = position ? this._roomAt([position[0], position[2]]) : null;
       const where = position ? escapeHtml(room?.name || "Outside the rooms") : "Not placed";
       return `<div class="room-row scanner-row${selected ? " selected" : ""}" data-scanner-row="${escapeHtml(scanner.device_id)}">
-        <div class="room-head scanner-head" title="${selected ? "Close" : "Place the scanner"}">
+        <div class="room-head scanner-head" title="${selected ? "Close" : "Place it"}">
           <span class="state${position ? " occupied" : ""}"></span>
           <span class="name">${escapeHtml(scanner.name)}</span>
           <span class="area-label${position ? "" : " none"}">${where}</span>
-          <span class="count" title="Phones and watches it hears now">${Number(scanner.hears) || 0}</span>
+          ${scanner.bluetooth !== false ? `<span class="count" title="Phones and watches it hears now"><ha-icon icon="mdi:bluetooth"></ha-icon>${Number(scanner.hears) || 0}</span>` : ""}
+          ${scanner.mmwave ? `<span class="count" title="${scanner.mmwave.kind === "presence" ? "Whether it sees someone now" : "People it sees now"}"><ha-icon icon="mdi:radar"></ha-icon>${Number(scanner.mmwave.sees) || 0}</span>` : ""}
         </div>
         ${selected ? this._scannerDetailsHtml(scanner, position) : ""}
       </div>`;
@@ -4696,23 +4844,55 @@ class ImmersiveHomePanel extends HTMLElement {
 
     const unplaced = this._scanners.filter((scanner) => scanner.device_id && !scanner.placed).length;
     return `${intro}${rows}
-      <p class="hint">${unplaced ? `${unplaced} not placed yet. ` : ""}The number is how many phones and watches each one hears now.</p>`;
+      <p class="hint">${unplaced ? `${unplaced} not placed yet. ` : ""}The numbers are how many phones and watches each scanner hears now, and how many people each mmWave sensor sees.</p>`;
   }
 
   _scannerDetailsHtml(scanner, position) {
-    const height = position ? position[1] : this._scannerHeight;
+    const height = position ? position[1] : this._newSensorHeight(scanner);
     const how = scanner.placed?.how;
     const hears = Number(scanner.hears) || 0;
     let where = `<p class="hint">Click on the plan where it is.</p>`;
-    if (how === "card") where = `<p class="hint">At its card in the app. Drag it on the plan to move it: its card stays where it hangs, a marker in the app shows where the scanner is.</p>`;
+    if (how === "card") where = `<p class="hint">At its card in the app. Drag it on the plan to move it: its card stays where it hangs, a marker in the app shows where the sensor is.</p>`;
     else if (how === "marker") where = `<p class="hint">Away from its card in the app, at its marker. Drag it on the plan to move it.</p>`;
     else if (how === "entity") where = `<p class="hint">Placed in the app through one of its entities. Drag it on the plan to move it: it then gets a card of its own.</p>`;
+
+    const lines = [];
+    if (scanner.bluetooth !== false) {
+      lines.push(hears ? `Hears ${hears} phone${hears === 1 ? "" : "s"} or watch${hears === 1 ? "" : "es"} now.` : `Hears no phone or watch now: are its <b>Distance to</b> sensors enabled in Bermuda?`);
+    }
+    let facing = "";
+    if (scanner.mmwave) {
+      const sees = Number(scanner.mmwave.sees) || 0;
+      lines.push(scanner.mmwave.kind === "presence"
+        ? `mmWave presence sensor: ${sees ? "sees someone now" : "sees nobody now"}.`
+        : `mmWave sensor that tracks people: sees ${sees ? sees : "nobody"}${sees ? (sees === 1 ? " person" : " people") : ""} now.`);
+      const vector = position && this._scannerFacing(scanner);
+      if (vector) {
+        const degrees = Math.round(facingDegrees(vector));
+        facing = `
+          <label>Facing <span class="with-unit"><input type="number" class="scanner-facing" step="${FACING_STEP}" value="${degrees}"> °</span></label>
+          <div class="scanner-turn">
+            <button class="small-button" data-turn="-90" title="A quarter turn"><ha-icon icon="mdi:rotate-left-variant"></ha-icon>90°</button>
+            <button class="small-button" data-turn="-15"><ha-icon icon="mdi:rotate-left"></ha-icon>15°</button>
+            <button class="small-button" data-turn="15"><ha-icon icon="mdi:rotate-right"></ha-icon>15°</button>
+            <button class="small-button" data-turn="90" title="A quarter turn"><ha-icon icon="mdi:rotate-right-variant"></ha-icon>90°</button>
+          </div>
+          <p class="hint">${scanner.placed?.facing_set ? "Turned here." : "Faces the way its card in the app faces."} Drag the handle in front of it to turn it the way it looks into the room. The Calibration tab can then find out exactly.</p>
+          ${scanner.mmwave.targets ? `<p class="hint">The orange dots are the people it sees right now. Stand in front of it alone, then move and turn it until your dot is where you stand.${scanner.mmwave.mirrored ? " Its x is reversed, as its calibration found." : ""}</p>` : ""}
+          ${scanner.mmwave.calibrated ? `<p class="hint">The tracking places it by its calibration, not here. Moving it more than 0.75 m or turning it more than 30° here sets the calibration's spots aside; record new ones then.</p>` : ""}
+          ${scanner.placed?.facing_set && scanner.placed?.card ? `<button class="small-button scanner-facing-card"><ha-icon icon="mdi:card-outline"></ha-icon>Face like its card</button>` : ""}`;
+      } else if (position) {
+        facing = `<p class="hint">Its card in the app looks down: it counts as mounted on the ceiling.</p>
+          <button class="small-button" data-turn="0"><ha-icon icon="mdi:wall-sconce-flat"></ha-icon>On a wall instead</button>`;
+      }
+    }
     return `
       <div class="room-details">
-        <p class="hint">${hears ? `Hears ${hears} phone${hears === 1 ? "" : "s"} or watch${hears === 1 ? "" : "es"} now.` : `Hears no phone or watch now: are its <b>Distance to</b> sensors enabled in Bermuda?`}</p>
+        ${lines.map((line) => `<p class="hint">${line}</p>`).join("")}
         ${where}
         ${position ? "" : `<button class="small-button place-scanner${this._placing ? " active" : ""}"><ha-icon icon="mdi:map-marker-plus"></ha-icon>${this._placing ? "Click on the plan… (Esc to stop)" : "Place on the plan"}</button>`}
         <label>Height above the floor <span class="with-unit"><input type="number" class="scanner-height" min="0" max="10" step="0.1" value="${escapeHtml(Number(height).toFixed(2).replace(/\.?0+$/, ""))}"> m</span></label>
+        ${facing}
         ${how === "marker" ? `<button class="small-button scanner-to-card"><ha-icon icon="mdi:card-outline"></ha-icon>Back at its card</button>` : ""}
         ${scanner.placed?.card ? `<button class="delete remove-scanner"><ha-icon icon="mdi:delete"></ha-icon>Remove its card</button>` : ""}
         <button class="small-button" data-device="${escapeHtml(scanner.device_id)}"><ha-icon icon="mdi:open-in-app"></ha-icon>Open the device</button>
@@ -4748,6 +4928,15 @@ class ImmersiveHomePanel extends HTMLElement {
       this._startPan(event, () => this._placeScanner(id, floor.map(snap)));
       return;
     }
+    const handle = event.target.closest("[data-facing-handle]");
+    const turned = handle && this._scanner(handle.dataset.facingHandle);
+    if (turned) {
+      const position = this._scannerPosition(turned);
+      const start = Math.round(facingDegrees(this._scannerFacing(turned)));
+      this._working = { scanner: turned.device_id, point: [position[0], position[2]], facing: start };
+      this._drag = { kind: "facing", id: turned.device_id, center: [position[0], position[2]], start, moved: false };
+      return;
+    }
     const element = event.target.closest("[data-scanner]");
     const scanner = element && this._scanner(element.dataset.scanner);
     if (scanner) {
@@ -4760,8 +4949,14 @@ class ImmersiveHomePanel extends HTMLElement {
     this._startPan(event, () => this._selectScanner(null));
   }
 
-  /** Places the scanner at the floor point [x, z], at its height. */
-  async _placeScanner(id, point, height = null) {
+  /** How high a sensor not placed yet goes. */
+  _newSensorHeight(scanner) {
+    return scanner?.mmwave && this._scannerHeight === SCANNER_HEIGHT ? MMWAVE_HEIGHT : this._scannerHeight;
+  }
+
+  /** Places the sensor at the floor point [x, z], at its height. facing: the angle it
+   * faces in degrees, null for the way its card faces, undefined to keep it. */
+  async _placeScanner(id, point, height = null, facing = undefined) {
     const scanner = this._scanner(id);
     if (!scanner) return;
     if (!this._roomAt(point)) {
@@ -4770,19 +4965,21 @@ class ImmersiveHomePanel extends HTMLElement {
       this._renderMap();
       return;
     }
-    const y = height ?? (scanner.placed ? Number(scanner.placed.position[1]) : this._scannerHeight);
+    const y = height ?? (scanner.placed ? Number(scanner.placed.position[1]) : this._newSensorHeight(scanner));
     this._placing = false;
-    this._working = { scanner: id, point };
+    this._working = { scanner: id, point, ...(facing != null ? { facing } : {}) };
     this._renderMap();
     const position = [point[0], y, point[1]].map((v) => Number(Number(v).toFixed(3)));
-    const result = await this._editPlan({ type: "immersive_home/floor_plan/place_device", device_id: id, position }, `place ${scanner.name}`);
+    const message = { type: "immersive_home/floor_plan/place_device", device_id: id, position };
+    if (facing !== undefined) message.facing = facing === null ? null : Number(Number(facing).toFixed(1));
+    const result = await this._editPlan(message, facing === undefined ? `place ${scanner.name}` : `turn ${scanner.name}`);
     if (result === undefined) this._working = null;
     await this._loadScanners();
   }
 
   async _removeScanner(id) {
     const scanner = this._scanner(id);
-    if (!scanner || !window.confirm(`Remove the card of ${scanner.name} from the floor plan, in the headsets too? It is no longer used to locate phones and watches then.`)) return;
+    if (!scanner || !window.confirm(`Remove the card of ${scanner.name} from the floor plan, in the headsets too? It is no longer used to locate people then.`)) return;
     await this._editPlan({ type: "immersive_home/floor_plan/remove_device", device_id: id }, `remove ${scanner.name}`);
     await this._loadScanners();
   }
@@ -4816,8 +5013,12 @@ class ImmersiveHomePanel extends HTMLElement {
     try {
       this._cal = await this._hass.callWS({ type: "immersive_home/calibration/get" });
       this._calError = null;
+      // "" records for the mmWave sensors only, without a tracked device
       const devices = this._cal.devices || [];
-      if (!devices.some((device) => device.id === this._calDevice)) this._calDevice = devices[0]?.id || null;
+      const mmwaveOnly = this._calDevice === "" && (this._cal.mmwave_sensors || []).length;
+      if (!mmwaveOnly && !devices.some((device) => device.id === this._calDevice)) {
+        this._calDevice = devices[0]?.id ?? ((this._cal.mmwave_sensors || []).length ? "" : null);
+      }
       if (this._calSelected && !this._cal.spots.some((spot) => spot.id === this._calSelected)) this._calSelected = null;
     } catch (err) {
       this._calError = `Could not load the calibration: ${err?.message || err?.code || err}`;
@@ -4843,6 +5044,27 @@ class ImmersiveHomePanel extends HTMLElement {
       const [x, , z] = scanner.position;
       return `<g class="cal-scanner"><rect x="${f(x - u)}" y="${f(z - u)}" width="${f(u * 2)}" height="${f(u * 2)}"></rect>${label(x, z, scanner.name, u * 3.6, "cal-scanner-name")}</g>`;
     }).join("");
+    // mmWave sensors that track people: where the card places them (grey) and where the
+    // spots put them (green), a wedge pointing the way they face
+    const wedge = (pose, cls) => {
+      if (!pose?.facing) return "";
+      const [x, z] = pose.position;
+      const [fx, fz] = pose.facing;
+      const r = u * 3.2;
+      const side = Math.tan((30 * Math.PI) / 180);
+      const corner = (s) => `${f(x + (fx - fz * s) * r)},${f(z + (fz + fx * s) * r)}`;
+      return `<polygon class="cal-mmwave ${cls}" points="${f(x)},${f(z)} ${corner(side)} ${corner(-side)}"></polygon>
+        <circle class="cal-mmwave-dot ${cls}" cx="${f(x)}" cy="${f(z)}" r="${f(u * 0.8)}"></circle>`;
+    };
+    const mmwaveResults = cal.evaluation?.mmwave || [];
+    const mmwave = mmwaveResults.map((sensor) => {
+      const placed = sensor.placed;
+      const fitted = sensor.fit;
+      const [px, pz] = placed.position;
+      const moved = fitted ? `<line class="cal-miss after" x1="${f(px)}" y1="${f(pz)}" x2="${f(fitted.position[0])}" y2="${f(fitted.position[1])}"></line>` : "";
+      return `<g class="cal-mmwave-sensor${sensor.applied ? "" : " unused"}">${wedge(placed, "before")}${moved}${fitted ? wedge(fitted, "after") : ""}
+        ${label(px, pz, sensor.name, -u * 2.6, "cal-scanner-name")}</g>`;
+    }).join("");
     const evaluation = cal.evaluation?.spots || {};
     const spots = cal.spots.map((spot, i) => {
       const [x, z] = spot.position;
@@ -4850,9 +5072,17 @@ class ImmersiveHomePanel extends HTMLElement {
       const estimate = (point, cls) => point
         ? `<line class="cal-miss ${cls}" x1="${f(x)}" y1="${f(z)}" x2="${f(point[0])}" y2="${f(point[1])}"></line><circle class="cal-estimate ${cls}" cx="${f(point[0])}" cy="${f(point[1])}" r="${f(u * 0.9)}"></circle>`
         : "";
+      // Where each mmWave sensor saw the person: squares, as told apart from Bluetooth
+      const seen = (point, cls) => point
+        ? `<line class="cal-miss ${cls}" x1="${f(x)}" y1="${f(z)}" x2="${f(point[0])}" y2="${f(point[1])}"></line><rect class="cal-estimate ${cls}" x="${f(point[0] - u * 0.8)}" y="${f(point[1] - u * 0.8)}" width="${f(u * 1.6)}" height="${f(u * 1.6)}"></rect>`
+        : "";
+      const mmwaveSeen = mmwaveResults.map((sensor) => {
+        const entry = sensor.results?.[spot.id];
+        return entry ? `${seen(entry.before, "before")}${seen(entry.after, "after")}` : "";
+      }).join("");
       return `<g class="cal-spot${spot.id === this._calSelected ? " selected" : ""}" data-spot="${escapeHtml(spot.id)}">
-        ${estimate(result.before, "before")}${estimate(result.after, "after")}
-        <circle class="cal-spot-dot" cx="${f(x)}" cy="${f(z)}" r="${f(u * 1.6)}"><title>Spot ${i + 1}: ${escapeHtml(spot.device_name)}</title></circle>
+        ${estimate(result.before, "before")}${estimate(result.after, "after")}${mmwaveSeen}
+        <circle class="cal-spot-dot" cx="${f(x)}" cy="${f(z)}" r="${f(u * 1.6)}"><title>Spot ${i + 1}: ${escapeHtml(spot.device_name || "mmWave sensors only")}</title></circle>
         <text class="cal-spot-number" transform="translate(${f(x)} ${f(z)}) rotate(${-angle})" dy="0.35em" style="font-size:${f(u * 1.8)}px">${i + 1}</text>
       </g>`;
     }).join("");
@@ -4866,56 +5096,79 @@ class ImmersiveHomePanel extends HTMLElement {
         <line x1="${f(x - r * 1.6)}" y1="${f(z)}" x2="${f(x + r * 1.6)}" y2="${f(z)}"></line>
         <line x1="${f(x)}" y1="${f(z - r * 1.6)}" x2="${f(x)}" y2="${f(z + r * 1.6)}"></line></g>`;
     }
-    return `${scanners}${spots}${here}`;
+    return `${scanners}${mmwave}${spots}${here}`;
   }
 
   _calHtml() {
     const intro = `<div class="heading">Calibration</div>
-      <p class="hint">Teaches the tracking how your scanners, walls and phones really behave. Stand still with a tracked phone or watch, click on the plan where you stand, and record. Do it at 5 or more spots spread over your rooms.</p>`;
+      <p class="hint">Teaches the tracking how your scanners, walls and phones really behave, and where your mmWave sensors really are and face. Stand still with a tracked phone or watch, click on the plan where you stand, and record. Do it at 5 or more spots spread over your rooms.</p>`;
     if (this._calError) return `${intro}<p class="hint">${escapeHtml(this._calError)}</p>`;
     const cal = this._cal;
     if (!cal) return `${intro}<p class="hint">Loading…</p>`;
 
     const devices = cal.devices || [];
+    const mmwaveSensors = cal.mmwave_sensors || [];
     const recording = this._calRecording || (cal.recording ? { seconds: cal.recording.seconds } : null);
     const room = this._calSpot ? this._roomAt(this._calSpot) : null;
     let form;
-    if (!devices.length) {
-      form = `<p class="hint">No placed scanner measures a phone or watch yet. Place your scanners on the <b>Scanners</b> tab and enable Bermuda's <b>Distance to</b> sensors first.</p>`;
+    if (!devices.length && !mmwaveSensors.length) {
+      form = `<p class="hint">No placed scanner measures a phone or watch yet. Place your scanners on the <b>Sensors</b> tab and enable Bermuda's <b>Distance to</b> sensors first. mmWave sensors that track people (LD2450) are calibrated here too once they are placed on a wall, facing into the room, on the <b>Sensors</b> tab or in the app.</p>`;
     } else if (recording) {
       form = `<div class="cal-progress"><span style="width:${this._calProgress()}%"></span></div>
-        <p class="hint"><b>Recording…</b> Stand still at the spot, holding the device as you usually carry it.</p>`;
+        <p class="hint"><b>Recording…</b> Stand still at the spot${this._calDevice || cal.recording?.device ? ", holding the device as you usually carry it" : ""}.${mmwaveSensors.length ? " Nobody else should be in front of the mmWave sensors." : ""}</p>`;
     } else {
+      const options = devices.map((device) => `<option value="${escapeHtml(device.id)}"${device.id === this._calDevice ? " selected" : ""}>${escapeHtml(device.name)}</option>`);
+      if (mmwaveSensors.length) options.push(`<option value=""${this._calDevice === "" ? " selected" : ""}>None, mmWave sensors only</option>`);
       form = `
-        <label>Device <select class="cal-device">${devices.map((device) => `<option value="${escapeHtml(device.id)}"${device.id === this._calDevice ? " selected" : ""}>${escapeHtml(device.name)}</option>`).join("")}</select></label>
+        ${mmwaveSensors.length ? `<p class="hint">${escapeHtml(mmwaveSensors.map((s) => s.name).join(", "))} ${mmwaveSensors.length === 1 ? "is" : "are"} read at every spot too: stand where ${mmwaveSensors.length === 1 ? "it sees" : "they see"} you, alone.</p>` : ""}
+        <label>Device <select class="cal-device">${options.join("")}</select></label>
         <label>Record for <select class="cal-seconds">${[20, 40, 60].map((s) => `<option value="${s}"${s === this._calSeconds ? " selected" : ""}>${s} seconds</option>`).join("")}</select></label>
         <p class="hint">${this._calSpot
           ? `Spot: <b>${escapeHtml(room?.name || "?")}</b>, ${this._calSpot.map((v) => v.toFixed(2)).join(", ")} m. Click elsewhere to move it.`
           : "Click on the plan where you stand."}</p>
-        <button class="small-button cal-record"${this._calSpot && this._calDevice ? "" : " disabled"}><ha-icon icon="mdi:record-circle-outline"></ha-icon>Record here</button>`;
+        <button class="small-button cal-record"${this._calSpot && (this._calDevice || (this._calDevice === "" && mmwaveSensors.length)) ? "" : " disabled"}><ha-icon icon="mdi:record-circle-outline"></ha-icon>Record here</button>`;
     }
 
     const evaluation = cal.evaluation;
     const spotsResult = evaluation?.spots || {};
+    const mmwaveResults = evaluation?.mmwave || [];
     const meters = (value) => (value === null || value === undefined ? "–" : `${Number(value).toFixed(1)} m`);
     const rows = cal.spots.map((spot, i) => {
       const result = spotsResult[spot.id] || {};
       const where = this._roomAt(spot.position)?.name || "?";
-      const error = result.error_before !== undefined
-        ? `<span class="cal-error" title="How far off the spot is located, without → with the calibration">${meters(result.error_before)}${result.error_after !== undefined ? ` → ${meters(result.error_after)}` : ""}</span>`
-        : `<span class="cal-error muted">not heard</span>`;
+      // A spot without a device shows how far off the mmWave sensors put it
+      const seen = mmwaveResults.map((sensor) => sensor.results?.[spot.id]).filter((entry) => entry?.error_before !== undefined);
+      const mean = (key) => seen.reduce((sum, entry) => sum + entry[key], 0) / seen.length;
+      let error;
+      if (result.error_before !== undefined) {
+        error = `<span class="cal-error" title="How far off the spot is located, without → with the calibration">${meters(result.error_before)}${result.error_after !== undefined ? ` → ${meters(result.error_after)}` : ""}</span>`;
+      } else if (!spot.device && seen.length) {
+        const after = seen.every((entry) => entry.error_after !== undefined);
+        error = `<span class="cal-error" title="How far off the mmWave sensors put the spot, without → with the calibration">${meters(mean("error_before"))}${after ? ` → ${meters(mean("error_after"))}` : ""}</span>`;
+      } else {
+        error = `<span class="cal-error muted">${spot.device ? "not heard" : "not seen"}</span>`;
+      }
+      const counts = [];
+      if (spot.device) counts.push(`<span class="count" title="Scanners that heard it">${spot.heard}/${spot.scanners}</span>`);
+      if (spot.mmwave) {
+        const crowded = spot.mmwave_crowded ? `, ${spot.mmwave_crowded} saw more than one person` : "";
+        counts.push(`<span class="count" title="mmWave sensors that saw you alone${crowded}"><ha-icon icon="mdi:radar"></ha-icon>${spot.mmwave_seen}/${spot.mmwave}</span>`);
+      }
       return `<div class="cal-row${spot.id === this._calSelected ? " selected" : ""}" data-spot-row="${escapeHtml(spot.id)}">
         <span class="spot-number">${i + 1}</span>
-        <span class="name">${escapeHtml(where)}<span class="muted"> · ${escapeHtml(spot.device_name)}</span></span>
-        <span class="count" title="Scanners that heard it">${spot.heard}/${spot.scanners}</span>
+        <span class="name">${escapeHtml(where)}<span class="muted"> · ${escapeHtml(spot.device_name || "mmWave only")}</span></span>
+        ${counts.join("")}
         ${error}
         <button class="icon" data-delete-spot="${escapeHtml(spot.id)}" title="Delete the spot"><ha-icon icon="mdi:delete"></ha-icon></button></div>`;
     }).join("");
 
     let results = "";
-    const needed = (cal.min_spots || 3) - cal.spots.length;
-    if (needed > 0) {
-      results = `<p class="hint">Record ${needed} more spot${needed === 1 ? "" : "s"} to calibrate.</p>`;
+    const bleSpots = cal.spots.filter((spot) => spot.device).length;
+    const needed = (cal.min_spots || 3) - bleSpots;
+    if (!devices.length && !bleSpots) {
+      results = "";
+    } else if (needed > 0) {
+      results = `<p class="hint">Record ${needed} more spot${needed === 1 ? "" : "s"} with a phone or watch to calibrate the Bluetooth tracking.</p>`;
     } else if (evaluation && evaluation.wall_loss !== null) {
       const db = (value) => `${value > 0 ? "+" : ""}${Number(value).toFixed(1)} dB`;
       results = `
@@ -4936,10 +5189,45 @@ class ImmersiveHomePanel extends HTMLElement {
       <div class="subheading">Spots${cal.spots.length ? ` (${cal.spots.length})` : ""}</div>
       ${rows || `<p class="hint">No spots yet.</p>`}
       ${results}
+      ${this._calMmwaveHtml(mmwaveSensors, mmwaveResults, cal.min_mmwave_spots || 2, meters)}
       <div class="option">
         <label class="check"><input type="checkbox" class="cal-use"${cal.use ? " checked" : ""}> Use the calibration for tracking</label>
         <button class="delete cal-clear"${cal.spots.length ? "" : " disabled"}><ha-icon icon="mdi:delete"></ha-icon>Clear calibration</button>
       </div>`;
+  }
+
+  /** The mmWave sensors' calibration: where the spots put each sensor (see mmwave_calibration.py). */
+  _calMmwaveHtml(sensors, results, minSpots, meters) {
+    if (!sensors.length) return "";
+    const byId = Object.fromEntries(results.map((result) => [result.id, result]));
+    const items = sensors.map((sensor) => {
+      const result = byId[sensor.id];
+      const lines = [];
+      const count = result?.spots || 0;
+      if (result?.stale) {
+        lines.push(`${result.stale} spot${result.stale === 1 ? " was" : "s were"} recorded before its card was moved and ${result.stale === 1 ? "is" : "are"} left out.`);
+      }
+      if (!result?.fit) {
+        const needed = minSpots - count;
+        lines.unshift(`Record ${needed} more spot${needed === 1 ? "" : "s"} where it sees you alone.`);
+      } else {
+        const fit = result.fit;
+        const turn = result.turn !== null && result.turn !== undefined ? `, turned ${Number(result.turn).toFixed(0)}°` : "";
+        lines.push(`It is <b>${meters(result.shift)}</b> from its card${turn}${fit.mirrored ? ", and its x axis is mirrored" : ""}.`);
+        if (result.error_before !== null && result.error_after !== null) {
+          lines.push(`It puts the spots <b>${meters(result.error_before)}</b> off on average where its card is, <b>${meters(result.error_after)}</b> calibrated.${result.left_out ? "" : " Record more spots for a fair measure."}`);
+        }
+        if (!result.applied) {
+          lines.push(`<span class="warn">The spots disagree by ${meters(fit.rms)}, so the calibration isn't used: one is probably wrong, delete it.</span>`);
+        } else if (!fit.mirror_known) {
+          lines.push(`Record a spot off the line of the others to tell which way its x axis points.`);
+        }
+      }
+      return `<div class="cal-mmwave-item"><div class="name"><ha-icon icon="mdi:radar"></ha-icon>${escapeHtml(sensor.name)}<span class="muted"> · ${count} spot${count === 1 ? "" : "s"}</span></div>
+        ${lines.map((line) => `<p class="hint">${line}</p>`).join("")}</div>`;
+    }).join("");
+    return `<div class="subheading">mmWave sensors</div>${items}
+      <p class="hint">On the plan, grey is where the card places a sensor and green where the spots put it; squares are where it saw you.</p>`;
   }
 
   _calProgress() {
@@ -4976,7 +5264,8 @@ class ImmersiveHomePanel extends HTMLElement {
   }
 
   async _recordSpot() {
-    if (!this._calSpot || !this._calDevice || this._calRecording) return;
+    const mmwaveOnly = this._calDevice === "" && (this._cal?.mmwave_sensors || []).length;
+    if (!this._calSpot || !(this._calDevice || mmwaveOnly) || this._calRecording) return;
     const position = this._calSpot.map((v) => Number(v.toFixed(3)));
     this._calRecording = { started: Date.now(), seconds: this._calSeconds, position };
     this._renderMap();
@@ -4986,16 +5275,21 @@ class ImmersiveHomePanel extends HTMLElement {
       if (span) span.style.width = `${this._calProgress()}%`;
     };
     const timer = setInterval(bar, 250);
-    const result = await this._call(
-      { type: "immersive_home/calibration/record", device_id: this._calDevice, position, seconds: this._calSeconds },
-      "record the spot",
-    );
+    const message = { type: "immersive_home/calibration/record", position, seconds: this._calSeconds };
+    if (this._calDevice) message.device_id = this._calDevice;
+    const result = await this._call(message, "record the spot");
     clearInterval(timer);
     this._calRecording = null;
     if (result?.spot) {
+      const spot = result.spot;
       this._calSpot = null;
-      this._calSelected = result.spot.id;
-      if (!result.spot.heard) this._setStatus("No scanner heard the device at this spot: is it awake, and are its Distance to sensors enabled?");
+      this._calSelected = spot.id;
+      if (spot.device && !spot.heard) this._setStatus("No scanner heard the device at this spot: is it awake, and are its Distance to sensors enabled?");
+      else if (spot.mmwave && !spot.mmwave_seen) {
+        this._setStatus(spot.mmwave_crowded
+          ? "The mmWave sensors saw more than one person at this spot: record it alone in front of them."
+          : "No mmWave sensor saw you alone at this spot. Fine for the Bluetooth calibration; for the sensors, stand in front of one.");
+      }
     }
     await this._loadCalibration();
   }
@@ -5266,6 +5560,14 @@ const PANEL_STYLES = `
   .scanner-name { text-anchor: middle; fill: var(--primary-text-color); paint-order: stroke; stroke: var(--card-background-color, #fff); stroke-width: 3px; vector-effect: non-scaling-stroke; pointer-events: none; }
   .scanner-link { stroke: var(--secondary-text-color); stroke-width: 1.5px; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; pointer-events: none; }
   .scanner-card { fill: var(--card-background-color, #fff); stroke: var(--secondary-text-color); stroke-width: 1.5px; vector-effect: non-scaling-stroke; pointer-events: none; }
+  .scanner-wedge { fill: var(--primary-color); fill-opacity: 0.08; stroke: var(--primary-color); stroke-opacity: 0.4; stroke-width: 1px; vector-effect: non-scaling-stroke; pointer-events: none; }
+  .scanner-live { fill: var(--warning-color, #ff9800); stroke: var(--card-background-color, #fff); stroke-width: 2px; vector-effect: non-scaling-stroke; pointer-events: none; }
+  .scanner.silent .scanner-wedge { fill: var(--secondary-text-color); stroke: var(--secondary-text-color); }
+  .scanner.selected .scanner-wedge { fill-opacity: 0.18; }
+  .scanner-facing-line { stroke: var(--primary-text-color); stroke-width: 1.5px; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; pointer-events: none; }
+  .scanner-facing-handle { fill: var(--card-background-color, #fff); stroke: var(--primary-text-color); stroke-width: 2px; vector-effect: non-scaling-stroke; cursor: grab; }
+  .scanner-head .count ha-icon { --mdc-icon-size: 14px; margin-right: 2px; vertical-align: -2px; }
+  .scanner-turn { display: flex; flex-wrap: wrap; gap: 4px; }
   .scanner-row.missing .room-head { cursor: default; }
   .scanner-row.missing .hint { margin: 4px 0 0 18px; }
   /* Meter grid */
@@ -5298,6 +5600,17 @@ const PANEL_STYLES = `
   .cal-estimate.before { fill: none; stroke: var(--secondary-text-color); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
   .cal-estimate.after { fill: var(--success-color, #43a047); }
   .cal-spot:not(.selected) .cal-miss, .cal-spot:not(.selected) .cal-estimate { opacity: 0.45; }
+  .cal-mmwave-sensor { pointer-events: none; }
+  .cal-mmwave { stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+  .cal-mmwave.before { fill: color-mix(in srgb, var(--secondary-text-color) 18%, transparent); stroke: var(--secondary-text-color); stroke-dasharray: 3 3; }
+  .cal-mmwave.after { fill: color-mix(in srgb, var(--success-color, #43a047) 25%, transparent); stroke: var(--success-color, #43a047); }
+  .cal-mmwave-dot.before { fill: var(--secondary-text-color); }
+  .cal-mmwave-dot.after { fill: var(--success-color, #43a047); }
+  .cal-mmwave-sensor.unused .after { opacity: 0.4; }
+  .cal-row .count { display: inline-flex; align-items: center; gap: 2px; --mdc-icon-size: 14px; }
+  .cal-mmwave-item { margin: 4px 0 8px; --mdc-icon-size: 18px; }
+  .cal-mmwave-item .name { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+  .cal-mmwave-item .hint { margin: 2px 0 0 24px; }
   .cal-here circle { fill: color-mix(in srgb, var(--accent-color, #ff9800) 25%, transparent); stroke: var(--accent-color, #ff9800); stroke-width: 2px; vector-effect: non-scaling-stroke; }
   .cal-here line { stroke: var(--accent-color, #ff9800); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
   .cal-here.recording circle { animation: cal-pulse 1s ease-in-out infinite alternate; }

@@ -63,12 +63,22 @@ class Localizer:
                            offset=float(scanner_offsets.get(s["device_id"], 0.0)), **extra)
             for s in scanners
         ]
+        # Where target sensors really are, from spots recorded in front of them, see
+        # mmwave_calibration.poses: {sensor id: {position: [x, z], facing, mirrored}}
+        mmwave_poses = calibration.get("mmwave_poses") or {}
         self.mmwave: list[MmwaveSensor] = []
         for sensor in mmwave or []:
             if sensor["kind"] == "presence":
                 self.mmwave.append(PresenceSensor(sensor["device_id"], tuple(sensor["position"]), sensor["facing"], sensor["entities"]))
             elif sensor["kind"] == "targets":
-                self.mmwave.append(TargetSensor(sensor["device_id"], tuple(sensor["position"]), sensor["facing"], sensor["entities"]))
+                position, facing, mirrored = tuple(sensor["position"]), sensor["facing"], False
+                pose = mmwave_poses.get(sensor["device_id"])
+                if pose:
+                    # The fit is on the floor, the card still tells the height.
+                    position = (float(pose["position"][0]), position[1], float(pose["position"][1]))
+                    facing = tuple(float(v) for v in pose["facing"])
+                    mirrored = bool(pose.get("mirrored"))
+                self.mmwave.append(TargetSensor(sensor["device_id"], position, facing, sensor["entities"], mirrored))
 
         # Sensor id -> name, for the debug view
         self.sensor_names = {s["device_id"]: s.get("name") or s["device_id"] for s in [*scanners, *(mmwave or [])]}

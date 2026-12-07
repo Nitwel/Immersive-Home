@@ -43,7 +43,7 @@ Every scanner has to be placed in your house so Immersive Home knows where it is
 
 - In the [Widgets panel](/getting-started/placing-devices#the-widgets-panel), select the scanner's device and press **Place device**. This places a device card with all its entities. Put the card where the scanner is.
 - Or place any single entity of the scanner's device, for example a Shelly's switch that you'd place anyway.
-- Or, without the headset: on the **Scanners** tab of the [Immersive Home dashboard](/home-assistant/dashboard#placing-scanners) in Home Assistant's sidebar, select the scanner and click where it is on the plan.
+- Or, without the headset: on the **Sensors** tab of the [Immersive Home dashboard](/home-assistant/dashboard#placing-sensors) in Home Assistant's sidebar, select the scanner and click where it is on the plan.
 
 Place scanners at their real height too: a proxy on top of a cupboard and one on the floor are heard differently.
 
@@ -58,7 +58,7 @@ You may want a device card somewhere easy to reach, while the scanner itself is 
 3. Grab the marker and move it to where the scanner really is.
 4. Close the settings to save.
 
-Moving the card later doesn't move the marker. To see or move the marker again, open the card's settings. Dragging a scanner on the Scanners tab moves its marker too.
+Moving the card later doesn't move the marker. To see or move the marker again, open the card's settings. Dragging a scanner on the Sensors tab moves its marker too.
 
 ### 4. See Where They Are
 
@@ -120,21 +120,21 @@ For places smaller than a room, like the couch or the desk, draw [zones](/home-a
 
 ## mmWave Sensors
 
-mmWave presence sensors make the positions more reliable, and some can find people who don't carry a tracked phone. Place them like the Bluetooth scanners: put the sensor's device in your rooms, where the sensor really is, or use the device card's **Not at this card** marker. Immersive Home picks them up by their entities:
+mmWave presence sensors make the positions more reliable, and some can find people who don't carry a tracked phone. Place them like the Bluetooth scanners: put the sensor's device in your rooms, where the sensor really is, or use the device card's **Not at this card** marker. Or place and turn them on the [Sensors tab](/home-assistant/dashboard#placing-sensors) in Home Assistant, which lists every mmWave sensor, placed or not. Immersive Home picks them up by their entities:
 
 | Sensor | Examples | What it adds |
 |---|---|---|
 | **Presence**: a binary sensor with device class *presence* or *occupancy* | HLK-LD2410, Aqara FP1 | When it reports nobody, no tracked device can be in its area. Dots no longer stick to an empty room next door. |
 | **Target tracking**: sensors named *target 1 x*, *target 1 y*, … | HLK-LD2450 in ESPHome | Sees up to 3 people as points. A point close to a tracked device pulls its dot there, much more precisely than Bluetooth alone. People it sees without a tracked device show up as grey **Someone** dots. |
 
-**Which way the sensor looks matters.** A sensor covers a cone of ±60° in front of it, up to 5 m (6 m for target tracking), and doesn't look through walls. It looks out of the front of its widget or device card, so place the card flat on the wall facing into the room, the way the sensor is mounted. A presence sensor card turned to face the floor counts as mounted on the ceiling and covers a circle of 3 m below it. Target tracking sensors measure from their front, so they have to hang on a wall.
+**Which way the sensor looks matters.** A sensor covers a cone of ±60° in front of it, up to 5 m (6 m for target tracking), and doesn't look through walls. It looks out of the front of its widget or device card, so place the card flat on the wall facing into the room, the way the sensor is mounted, or turn the sensor on the Sensors tab. A presence sensor card turned to face the floor counts as mounted on the ceiling and covers a circle of 3 m below it. Target tracking sensors measure from their front, so they have to hang on a wall.
 
 ::: info
 Motion sensors (PIR, device class *motion*) aren't used: they miss people who sit still, and "nobody here" is what the localization relies on.
 :::
 
 ::: tip
-If the grey dots of an LD2450 appear mirrored, left and right swapped, the sensor reports x the other way around. Let us know on GitHub with your sensor's firmware; it can't be switched in the app yet.
+If the grey dots of an LD2450 appear mirrored, left and right swapped, the sensor reports x the other way around. Record 3 or more spots on the [Calibration tab](/home-assistant/dashboard#mmwave-sensors): it finds that out and corrects it.
 :::
 
 ## Getting Better Results
@@ -167,7 +167,10 @@ A checklist tells:
 - how many Bermuda scanners and mmWave sensors were found,
 - how many of Bermuda's "Distance to …" sensors are still disabled,
 - scanners Bermuda measures to that aren't placed in the house, or whose name matches no device,
+- mmWave sensors that aren't placed, and other devices with a presence or occupancy sensor that aren't placed, in case they are mmWave sensors,
 - which devices are tracked.
+
+Target tracking sensors (LD2450) that aren't placed also show up in Home Assistant's repairs.
 
 Then, updated every second:
 

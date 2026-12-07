@@ -52,7 +52,7 @@ from .heatmap import Heatmap
 from .localization import Localizer, discover, discover_mmwave
 from .localization import issues
 from .localization.areas import room_names
-from .localization.discovery import scanner_list, scanner_name_of, slug, unplaced_scanners
+from .localization.discovery import scanner_list, scanner_name_of, slug, unplaced_mmwave, unplaced_scanners
 from .localization.issues import setup_issues
 from .localization.localizer import ANONYMOUS
 from .localization.presence import room_presence
@@ -121,8 +121,10 @@ class Tracking:
         self._heatmap = heatmap
         # Fitted from spots recorded on the page, used while turned on
         self._calibration = calibration
-        # The placed scanners and Bermuda's attenuation, as the last setup found them
+        # The placed scanners, mmWave sensors and Bermuda's attenuation, as the last
+        # setup found them
         self._scanners: list[dict] = []
+        self._mmwave: list[dict] = []
         self._attenuation_used = DEFAULT_ATTENUATION
         # Who is in which zone, see localization.zones
         self._zone_tracker = ZonePresence()
@@ -180,7 +182,8 @@ class Tracking:
         (immersive_home/tracking/debug):
 
         {setup: {floor_plan, rooms, doors, attenuation, scanners, mmwave, tracked,
-                 unplaced_scanners: [{name, reason}], disabled_distance_sensors},
+                 unplaced_scanners: [{name, reason}], unplaced_mmwave: [{name, kind}],
+                 disabled_distance_sensors},
          scanners, mmwave, targets (see Localizer.debug), estimates: the newest ones,
          published: as last published, updated_at}
         """
@@ -218,6 +221,11 @@ class Tracking:
     def scanners(self) -> list[dict]:
         """The placed scanners the last setup found, see discovery.discover."""
         return self._scanners
+
+    @property
+    def mmwave_sensors(self) -> list[dict]:
+        """The placed mmWave sensors the last setup found, see discovery.discover_mmwave."""
+        return self._mmwave
 
     @property
     def attenuation(self) -> float:
@@ -264,6 +272,7 @@ class Tracking:
         mmwave = discover_mmwave(plan, devices) if plan else []
         attenuation = self._attenuation()
         self._scanners = scanners
+        self._mmwave = mmwave
         self._attenuation_used = attenuation
 
         tracked = {}
@@ -278,6 +287,7 @@ class Tracking:
             "mmwave": len(mmwave),
             "tracked": sorted(tracked.values()),
             "unplaced_scanners": unplaced_scanners(plan, devices) if plan else [],
+            "unplaced_mmwave": unplaced_mmwave(plan, devices) if plan else [],
             "disabled_distance_sensors": self._disabled_distance_sensors(),
             "partly_disabled": self._partly_disabled(tracked, scanners),
             "bermuda": bool(self._hass.config_entries.async_entries(BERMUDA)),
@@ -302,7 +312,7 @@ class Tracking:
         # Precomputing the wall grids takes a while.
         localizer = await self._hass.async_add_executor_job(
             lambda: Localizer(plan, scanners, mmwave, attenuation=attenuation,
-                              calibration=self._calibration.applied(plan, attenuation) if self._calibration else None)
+                              calibration=self._calibration.applied(plan, attenuation, mmwave) if self._calibration else None)
         )
         if generation != self._generation:
             return

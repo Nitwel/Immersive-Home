@@ -52,6 +52,7 @@ There are two kinds of config entries, see `config_flow.py`:
 | `localizer.py` | Keeps the latest reading of every sensor and steps one particle filter per device. |
 | `stabilizer.py` | Decides which estimates are worth publishing, so the dots don't wobble. |
 | `calibration.py` | Fits scanner, device and wall losses from recorded spots. |
+| `mmwave_calibration.py` | Fits where an mmWave sensor that tracks people really is, which way it faces and the sign of its x, from recorded spots. |
 | `presence.py`, `room_sensor.py`, `zones.py` | Who is in which room or zone, and what the room sensors show. |
 | `areas.py` | Matches rooms to Home Assistant areas by name. |
 | `heatmap.py` | Seconds per grid cell, per day and per person. |
@@ -87,7 +88,7 @@ All commands are in `websocket_api.py`.
 |---|---|
 | `floor_plan/get`, `floor_plan/subscribe`, `tracking/subscribe` | The plan and the dots. |
 | `floor_plan/edit_room`, `floor_plan/save_door`, `floor_plan/delete_door` | The Rooms tab. |
-| `scanners/list`, `floor_plan/place_device`, `floor_plan/remove_device` | The Scanners tab. |
+| `scanners/list`, `floor_plan/place_device`, `floor_plan/remove_device` | The Sensors tab: Bluetooth scanners and mmWave sensors. `place_device` takes an optional `facing` (degrees, saved as the device card's `device_facing`). |
 | `zones/subscribe`, `zones/save`, `zones/delete` | The Zones tab. |
 | `rooms/subscribe`, `rooms/set_area`, `options/set` | Rooms, their areas and the integration's options. |
 | `calibration/get`, `calibration/record`, `calibration/delete_spot`, `calibration/clear`, `calibration/use` | The Calibration tab. |

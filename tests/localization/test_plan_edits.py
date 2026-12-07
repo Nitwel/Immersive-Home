@@ -6,7 +6,7 @@ import pytest
 
 import math
 
-from localization.discovery import placements, rotate_yxz, scanner_list, unrotate_yxz
+from localization.discovery import discover_mmwave, placements, rotate_yxz, scanner_list, unplaced_mmwave, unrotate_yxz
 from localization.plan_edits import (
     PlanEditError,
     delete_door,
@@ -195,5 +195,64 @@ def test_scanner_list():
     hall, kitchen = scanners
     assert hall["device_id"] is None and hall["placed"] is None
     assert kitchen["device_id"] == "dev_proxy" and kitchen["targets"] == ["sensor.nils_phone_distance_to_kitchen_proxy"]
-    assert kitchen["placed"] == {"position": [7, 1.2, 1], "how": "card", "card": [7, 1.2, 1]}
+    assert kitchen["mmwave"] is None
+    assert kitchen["placed"] == {"position": [7, 1.2, 1], "how": "card", "card": [7, 1.2, 1], "facing": [0.0, 1.0], "facing_set": False}
     assert scanner_list(None, DEVICES)[1]["placed"] is None
+
+
+RADAR = {"id": "dev_radar", "name": "Presence Bedroom", "entities": [
+    {"id": "sensor.presence_bedroom_target_1_x", "name": "Target 1 X"},
+    {"id": "sensor.presence_bedroom_target_1_y", "name": "Target 1 Y"},
+    {"id": "binary_sensor.presence_bedroom_presence", "name": "Presence", "device_class": "presence"},
+]}
+
+
+def test_scanner_list_has_mmwave_sensors_placed_or_not():
+    radar = next(s for s in scanner_list(PLAN, [*DEVICES, RADAR]) if s["device_id"] == "dev_radar")
+    assert radar["targets"] == [] and radar["placed"] is None
+    assert radar["mmwave"] == {"kind": "targets", "entities": {1: ("sensor.presence_bedroom_target_1_x", "sensor.presence_bedroom_target_1_y")}}
+
+
+def test_place_new_mmwave_sensor_facing():
+    plan, how = place_device(PLAN, "dev_radar", [0.1, 1.6, 2], "Presence Bedroom", 90)
+    assert how == "card"
+    card = plan["entities"][-1]
+    assert card["options"]["device_facing"] == 90
+    # The new card is turned that way too, so it hangs on the wall in the app
+    assert math.isclose(card["rotation"][1], math.pi / 2, abs_tol=0.001)
+    sensor = discover_mmwave(plan, [RADAR])[0]
+    assert all(math.isclose(a, b, abs_tol=1e-9) for a, b in zip(sensor["facing"], (1, 0)))
+
+
+def test_turning_a_card_sensor_keeps_the_card():
+    card = {"id": "device_card.dev_radar", "room": "Living Room", "position": [2, 1.5, 0.1], "rotation": [-math.pi / 2, 0, 0],
+            "options": {"title": "Radar", "children": [{"id": "sensor.presence_bedroom_target_1_x"}]}}
+    base = {**PLAN, "entities": [*PLAN["entities"], card]}
+    # The card looks down: a ceiling sensor
+    assert discover_mmwave(base, [RADAR])[0]["facing"] is None
+
+    plan, how = place_device(base, "dev_radar", [2, 1.5, 0.1], facing=-90)
+    turned = plan["entities"][-1]
+    assert how == "card" and turned["rotation"] == card["rotation"] and turned["options"]["device_facing"] == 270
+    facing = discover_mmwave(plan, [RADAR])[0]["facing"]
+    assert all(math.isclose(a, b, abs_tol=1e-9) for a, b in zip(facing, (-1, 0)))
+    assert scanner_list(plan, [RADAR])[0]["placed"]["facing_set"] is True
+
+    # Moving it keeps the facing, None goes back to the card's
+    plan, _ = place_device(plan, "dev_radar", [3, 1.5, 0.1])
+    assert plan["entities"][-1]["options"]["device_facing"] == 270
+    plan, _ = place_device(plan, "dev_radar", [3, 1.5, 0.1], facing=None)
+    assert "device_facing" not in plan["entities"][-1]["options"]
+    assert discover_mmwave(plan, [RADAR])[0]["facing"] is None
+
+
+def test_unplaced_mmwave():
+    assert unplaced_mmwave(PLAN, [*DEVICES, RADAR]) == [{"name": "Presence Bedroom", "kind": "targets"}]
+    plan, _ = place_device(PLAN, "dev_radar", [1, 1.6, 0.1])
+    assert unplaced_mmwave(plan, [*DEVICES, RADAR]) == []
+
+
+@pytest.mark.parametrize("facing", ["north", True, float("nan")])
+def test_place_device_refuses_bad_facing(facing):
+    with pytest.raises(PlanEditError):
+        place_device(PLAN, "dev_radar", [1, 1, 1], facing=facing)

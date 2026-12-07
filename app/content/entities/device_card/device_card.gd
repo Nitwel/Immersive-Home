@@ -18,7 +18,8 @@ extends Entity
 ##
 ## The card counts as being where the device is (Home Assistant's localization places
 ## Bluetooth scanners there). If the device is somewhere else, the settings put a
-## marker at its real location instead, saved as device_offset.
+## marker at its real location instead, saved as device_offset. The way the device
+## faces can be set in Home Assistant, saved as device_facing.
 
 const Entity = preload ("../entity.gd")
 const UI = preload ("../entity_ui.gd")
@@ -58,6 +59,11 @@ var device_icon := "widgets"
 ## Where the device really is, if not at the card: offset from the card's position in
 ## its unscaled frame, so scaling the card doesn't move it. null: at the card.
 var device_offset = null
+
+## The way the device faces, if set on the page in Home Assistant (mmWave sensors):
+## the angle on the floor in degrees, 0 facing +z, 90 facing +x. Not turned with the
+## card. null: the way the card faces. Only kept here, Home Assistant reads it.
+var device_facing = null
 
 ## The stage shown. forced_stage pins it (galleries and tests), null follows the user.
 var stage: int = Stage.ORB
@@ -189,6 +195,11 @@ func set_options(options):
 	if offset is Array && offset.size() == 3:
 		device_offset = Vector3(float(offset[0]), float(offset[1]), float(offset[2]))
 
+	device_facing = null
+	var facing = options.get("device_facing")
+	if typeof(facing) == TYPE_FLOAT || typeof(facing) == TYPE_INT:
+		device_facing = float(facing)
+
 	if is_node_ready():
 		_rebuild()
 		_update_marker_shown()
@@ -205,6 +216,8 @@ func get_options():
 	# A plain array, so the floor plan readers (localization, cards) need no parsing.
 	if device_offset != null:
 		options["device_offset"] = [snappedf(device_offset.x, 0.001), snappedf(device_offset.y, 0.001), snappedf(device_offset.z, 0.001)]
+	if device_facing != null:
+		options["device_facing"] = device_facing
 
 	return options
 

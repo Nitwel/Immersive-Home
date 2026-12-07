@@ -5,6 +5,7 @@ Run: pytest tests/localization
 from localization.issues import (
     DISTANCE_SENSORS_DISABLED,
     DISTANCE_SENSORS_PARTLY_DISABLED,
+    MMWAVE_NOT_PLACED,
     NO_DOORS,
     SCANNERS_NOT_PLACED,
     SCANNERS_WITHOUT_DEVICE,
@@ -44,6 +45,16 @@ def test_unplaced_scanners():
         SCANNERS_NOT_PLACED: {"scanners": "Garage Proxy, Office Proxy"},
         SCANNERS_WITHOUT_DEVICE: {"scanners": "Old Name"},
     }
+
+
+def test_unplaced_mmwave_sensors_even_without_bermuda():
+    setup = {**GOOD, "bermuda": False, "unplaced_mmwave": [
+        {"name": "Presence Bedroom", "kind": "targets"},
+        {"name": "Hallway Occupancy", "kind": "presence"},
+    ]}
+    # Presence sensors may be anything with an occupancy sensor: only the debug view lists them
+    assert setup_issues(setup) == {MMWAVE_NOT_PLACED: {"sensors": "Presence Bedroom"}}
+    assert setup_issues({**setup, "rooms": 0}) == {}
 
 
 def test_no_doors():

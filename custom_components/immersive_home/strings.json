@@ -36,7 +36,7 @@
     },
     "scanners_not_placed": {
       "title": "Bluetooth scanners aren't placed",
-      "description": "Bermuda measures distances to these scanners, but they aren't placed in your rooms in the Immersive Home app: {scanners}. Place each scanner's device where it is, in the app or on the Scanners tab of the Immersive Home page in the sidebar, so it can be used to locate your devices."
+      "description": "Bermuda measures distances to these scanners, but they aren't placed in your rooms in the Immersive Home app: {scanners}. Place each scanner's device where it is, in the app or on the Sensors tab of the Immersive Home page in the sidebar, so it can be used to locate your devices."
     },
     "scanners_without_device": {
       "title": "Bluetooth scanners have no matching device",
@@ -45,6 +45,10 @@
     "no_doors": {
       "title": "Your floor plan has no doors",
       "description": "Immersive Home locates your devices room by room, and people can only move between rooms through doors. Without doors, the dots stick in their rooms. Add the doors between your rooms in the app's room setup."
+    },
+    "mmwave_not_placed": {
+      "title": "mmWave sensors aren't placed",
+      "description": "These mmWave sensors track people, but they aren't placed in your rooms: {sensors}. Place each where it hangs and turn it the way it looks, on the Sensors tab of the Immersive Home page in the sidebar or with its device card in the app, so it can be used to locate people."
     },
     "yaml_not_needed": {
       "title": "Immersive Home no longer needs YAML",
