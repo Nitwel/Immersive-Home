@@ -61,5 +61,11 @@ func _ready():
 	card.set_options({"title": "Proxy", "children": []})
 	_check(!card.get_options().has("device_offset"), "device card without offset saves none")
 
+	# Home Assistant sets the way an mmWave sensor faces; the card keeps it as it is.
+	card.set_options({"title": "Radar", "children": [], "device_facing": 270.0})
+	_check(card.get_options().get("device_facing") == 270.0, "device card keeps the facing")
+	card.set_options({"title": "Radar", "children": []})
+	_check(!card.get_options().has("device_facing"), "device card without facing saves none")
+
 	print("%d failures" % _failures)
 	get_tree().quit(_failures)

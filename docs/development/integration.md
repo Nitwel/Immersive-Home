@@ -88,7 +88,7 @@ All commands are in `websocket_api.py`.
 |---|---|
 | `floor_plan/get`, `floor_plan/subscribe`, `tracking/subscribe` | The plan and the dots. |
 | `floor_plan/edit_room`, `floor_plan/save_door`, `floor_plan/delete_door` | The Rooms tab. |
-| `scanners/list`, `floor_plan/place_device`, `floor_plan/remove_device` | The Scanners tab. |
+| `scanners/list`, `floor_plan/place_device`, `floor_plan/remove_device` | The Sensors tab: Bluetooth scanners and mmWave sensors. `place_device` takes an optional `facing` (degrees, saved as the device card's `device_facing`). |
 | `zones/subscribe`, `zones/save`, `zones/delete` | The Zones tab. |
 | `rooms/subscribe`, `rooms/set_area`, `options/set` | Rooms, their areas and the integration's options. |
 | `calibration/get`, `calibration/record`, `calibration/delete_spot`, `calibration/clear`, `calibration/use` | The Calibration tab. |

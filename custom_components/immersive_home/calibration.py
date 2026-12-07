@@ -81,6 +81,11 @@ class Calibration:
         result = calibration.fit(self.ble_spots, FloorGeometry(plan), attenuation) or {}
         return {**result, "mmwave_poses": mmwave_calibration.poses(self._spots, mmwave or [])}
 
+    def mmwave_poses(self, mmwave: list[dict]) -> dict[str, dict]:
+        """The poses of the mmWave sensors whose fit the tracking uses, if turned on (see
+        mmwave_calibration.poses). Quick, unlike applied()."""
+        return mmwave_calibration.poses(self._spots, mmwave) if self._use else {}
+
     async def async_evaluate(self, plan: dict | None, revision: int, attenuation: float,
                              mmwave: list[dict] | None = None) -> dict | None:
         """{ble: the Bluetooth fit and how well the spots are located with and without

@@ -1,4 +1,4 @@
-"""Changes to the floor plan made in Home Assistant (the Rooms and Scanners tabs of
+"""Changes to the floor plan made in Home Assistant (the Rooms and Sensors tabs of
 its page): rename a room, reshape it, change its height, add, move and delete doors,
 place Bluetooth scanners.
 
@@ -254,13 +254,20 @@ def _card(plan: dict, device_id: str) -> dict | None:
     return next((entity for entity in plan.get("entities") or [] if entity.get("id") == card_id), None)
 
 
-def place_device(plan: dict, device_id: str, position: Any, title: str = "") -> tuple[dict, str]:
-    """The floor plan with the device (a Bluetooth scanner) at `position` [x, y, z],
-    for the localization (discovery.py). A device with a device card keeps its card
-    where it is, its marker moves there instead (device_offset, see device_card.gd);
-    back at the card, the marker goes. A device without one gets a small card titled
-    `title` there, with no entities on it. Returns the floor plan and "card" or
-    "marker", where the device is now."""
+KEEP_FACING = object()
+
+
+def place_device(plan: dict, device_id: str, position: Any, title: str = "", facing: Any = KEEP_FACING) -> tuple[dict, str]:
+    """The floor plan with the device (a Bluetooth scanner or an mmWave sensor) at
+    `position` [x, y, z], for the localization (discovery.py). A device with a device
+    card keeps its card where it is, its marker moves there instead (device_offset,
+    see device_card.gd); back at the card, the marker goes. A device without one gets
+    a small card titled `title` there, with no entities on it.
+
+    `facing`: the angle on the floor the device faces, in degrees (discovery.
+    facing_option), saved as device_facing; None goes back to the card's own
+    direction, left out keeps it. A new card is turned that way too. Returns the floor
+    plan and "card" or "marker", where the device is now."""
     if not isinstance(position, (list, tuple)) or len(position) != 3:
         raise PlanEditError("A position is [x, y, z]")
     x, y, z = (_round(_number(v)) for v in position)
@@ -269,6 +276,8 @@ def place_device(plan: dict, device_id: str, position: Any, title: str = "") -> 
     room = _room_at(plan, x, z)
     if room is None:
         raise PlanEditError("Place it inside a room")
+    if facing is not KEEP_FACING and facing is not None:
+        facing = round(_number(facing) % 360, 1)
 
     plan = copy.deepcopy(plan)
     card = _card(plan, device_id)
@@ -279,27 +288,36 @@ def place_device(plan: dict, device_id: str, position: Any, title: str = "") -> 
         offset = unrotate_yxz(card.get("rotation") or [0, 0, 0], (x - float(position[0]), y - float(position[1]), z - float(position[2])))
         options = card.get("options") if isinstance(card.get("options"), dict) else {}
         card["options"] = options
+        if facing is None:
+            options.pop("device_facing", None)
+        elif facing is not KEEP_FACING:
+            options["device_facing"] = facing
         if math.hypot(*offset) < 0.01:
             options.pop("device_offset", None)
             return plan, "card"
         options["device_offset"] = [_round(v) for v in offset]
         return plan, "marker"
 
+    options = {
+        "version": 1,
+        "title": str(title or "Sensor")[:MAX_NAME],
+        "icon": DEVICE_CARD_ICON,
+        "columns": 1,
+        "collapsed": False,
+        "children": [],
+    }
+    turn = 0.0
+    if facing is not KEEP_FACING and facing is not None:
+        options["device_facing"] = facing
+        turn = _round(math.radians(facing))
     plan.setdefault("entities", []).append({
         "id": CARD_PREFIX + device_id,
         "room": room,
         "interface": None,
         "position": [x, y, z],
-        "rotation": [0.0, 0.0, 0.0],
+        "rotation": [0.0, turn, 0.0],
         "scale": 1.0,
-        "options": {
-            "version": 1,
-            "title": str(title or "Scanner")[:MAX_NAME],
-            "icon": DEVICE_CARD_ICON,
-            "columns": 1,
-            "collapsed": False,
-            "children": [],
-        },
+        "options": options,
     })
     return plan, "card"
 

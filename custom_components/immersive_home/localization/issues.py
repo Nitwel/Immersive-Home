@@ -9,6 +9,7 @@ DISTANCE_SENSORS_PARTLY_DISABLED = "distance_sensors_partly_disabled"
 SCANNERS_NOT_PLACED = "scanners_not_placed"
 SCANNERS_WITHOUT_DEVICE = "scanners_without_device"
 NO_DOORS = "no_doors"
+MMWAVE_NOT_PLACED = "mmwave_not_placed"
 
 ALL = (
     DISTANCE_SENSORS_DISABLED,
@@ -16,6 +17,7 @@ ALL = (
     SCANNERS_NOT_PLACED,
     SCANNERS_WITHOUT_DEVICE,
     NO_DOORS,
+    MMWAVE_NOT_PLACED,
 )
 
 
@@ -27,13 +29,23 @@ def setup_issues(setup: dict) -> dict[str, dict[str, str]]:
     partly_disabled: {tracked device name: [placed scanner name]} of the distance
         sensors still disabled for the devices that are tracked
 
-    Nothing is reported without Bermuda or without rooms: then the tracking isn't
-    meant to be used.
+    Nothing is reported without rooms, then the tracking isn't meant to be used, and
+    nothing about Bluetooth without Bermuda.
     """
-    if not setup.get("bermuda") or not setup.get("rooms"):
+    if not setup.get("rooms"):
         return {}
 
     issues: dict[str, dict[str, str]] = {}
+
+    # Only sensors that track people: a presence or occupancy sensor may as well be
+    # something else than an mmWave sensor, the debug view lists those.
+    unplaced_mmwave = sorted(s["name"] for s in setup.get("unplaced_mmwave") or [] if s.get("kind") == "targets")
+    if unplaced_mmwave:
+        issues[MMWAVE_NOT_PLACED] = {"sensors": ", ".join(unplaced_mmwave)}
+
+    if not setup.get("bermuda"):
+        return issues
+
     tracked = setup.get("tracked") or []
 
     disabled = int(setup.get("disabled_distance_sensors") or 0)

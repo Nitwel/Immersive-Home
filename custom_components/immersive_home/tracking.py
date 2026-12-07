@@ -52,7 +52,7 @@ from .heatmap import Heatmap
 from .localization import Localizer, discover, discover_mmwave
 from .localization import issues
 from .localization.areas import room_names
-from .localization.discovery import scanner_list, scanner_name_of, slug, unplaced_scanners
+from .localization.discovery import scanner_list, scanner_name_of, slug, unplaced_mmwave, unplaced_scanners
 from .localization.issues import setup_issues
 from .localization.localizer import ANONYMOUS
 from .localization.presence import room_presence
@@ -182,7 +182,8 @@ class Tracking:
         (immersive_home/tracking/debug):
 
         {setup: {floor_plan, rooms, doors, attenuation, scanners, mmwave, tracked,
-                 unplaced_scanners: [{name, reason}], disabled_distance_sensors},
+                 unplaced_scanners: [{name, reason}], unplaced_mmwave: [{name, kind}],
+                 disabled_distance_sensors},
          scanners, mmwave, targets (see Localizer.debug), estimates: the newest ones,
          published: as last published, updated_at}
         """
@@ -286,6 +287,7 @@ class Tracking:
             "mmwave": len(mmwave),
             "tracked": sorted(tracked.values()),
             "unplaced_scanners": unplaced_scanners(plan, devices) if plan else [],
+            "unplaced_mmwave": unplaced_mmwave(plan, devices) if plan else [],
             "disabled_distance_sensors": self._disabled_distance_sensors(),
             "partly_disabled": self._partly_disabled(tracked, scanners),
             "bermuda": bool(self._hass.config_entries.async_entries(BERMUDA)),

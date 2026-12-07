@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import math
 import re
+from typing import Any
 
 NAME_MARKER = "distance to "
 ID_MARKER = "_distance_to_"
@@ -87,12 +88,14 @@ PLACED_BY_RANK = {0: "entity", 1: "card", 2: "marker"}
 
 
 def scanner_list(plan: dict | None, devices: list[dict]) -> list[dict]:
-    """Every scanner Bermuda measures distances to, placed or not, for placing them on
-    the page in Home Assistant: [{name, device_id (None if no device has its name),
-    targets: [distance sensor entity ids], placed: None or {position: [x, y, z],
-    how: "card" | "marker" | "entity", card: [x, y, z] of its device card or None}}],
-    sorted by name. "marker": at its device card's marker (device_offset), "entity":
-    one of its entities is placed on its own."""
+    """Every scanner Bermuda measures distances to and every mmWave sensor, placed or
+    not, for placing them on the page in Home Assistant: [{name, device_id (None if no
+    device has its name), targets: [distance sensor entity ids], mmwave: None or
+    {kind, entities} (see mmwave_entities), placed: None or {position: [x, y, z],
+    how: "card" | "marker" | "entity", card: [x, y, z] of its device card or None,
+    facing: [x, z] or None, facing_set: whether device_facing sets it}}], sorted by
+    name. "marker": at its device card's marker (device_offset), "entity": one of its
+    entities is placed on its own. A device that is both is listed once."""
     targets: dict[str, list[str]] = {}
     names: dict[str, str] = {}
     for device in devices:
@@ -111,24 +114,48 @@ def scanner_list(plan: dict | None, devices: list[dict]) -> list[dict]:
     }
     by_name = {slug(device.get("name") or ""): device for device in devices}
 
+    def placed(device_id: str | None) -> dict | None:
+        if device_id not in placed_devices:
+            return None
+        placement = placed_devices[device_id]
+        card = cards.get(device_id)
+        facing = placement["facing"]
+        return {
+            "position": [round(v, 3) for v in placement["position"]],
+            "how": PLACED_BY_RANK[placement["rank"]],
+            "card": [round(float(v), 3) for v in card["position"]] if card else None,
+            "facing": [round(v, 4) for v in facing] if facing else None,
+            "facing_set": placement["facing_set"],
+        }
+
+    def mmwave(device: dict | None) -> dict | None:
+        found = mmwave_entities(device) if device else None
+        return {"kind": found[0], "entities": found[1]} if found else None
+
     result = []
+    listed = set()
     for scanner_slug, measured_name in names.items():
         device = by_name.get(scanner_slug)
         device_id = str(device["id"]) if device else None
-        placed = None
-        if device_id in placed_devices:
-            placement = placed_devices[device_id]
-            card = cards.get(device_id)
-            placed = {
-                "position": [round(v, 3) for v in placement["position"]],
-                "how": PLACED_BY_RANK[placement["rank"]],
-                "card": [round(float(v), 3) for v in card["position"]] if card else None,
-            }
+        listed.add(device_id)
         result.append({
             "name": str(device.get("name") or measured_name) if device else measured_name,
             "device_id": device_id,
             "targets": sorted(targets[scanner_slug]),
-            "placed": placed,
+            "mmwave": mmwave(device),
+            "placed": placed(device_id),
+        })
+    for device in devices:
+        device_id = str(device["id"])
+        sensor = mmwave(device)
+        if sensor is None or device_id in listed:
+            continue
+        result.append({
+            "name": str(device.get("name") or device_id),
+            "device_id": device_id,
+            "targets": [],
+            "mmwave": sensor,
+            "placed": placed(device_id),
         })
     return sorted(result, key=lambda scanner: scanner["name"].lower())
 
@@ -232,8 +259,28 @@ def placements(plan: dict, devices: list[dict]) -> dict[str, dict]:
             continue
 
         if device_id not in placements or placements[device_id]["rank"] < rank:
-            placements[device_id] = {"position": point, "rank": rank, "rotation": entity.get("rotation") or [0, 0, 0]}
+            rotation = entity.get("rotation") or [0, 0, 0]
+            options = entity.get("options") if rank else None
+            set_facing = facing_option(options)
+            placements[device_id] = {
+                "position": point,
+                "rank": rank,
+                "rotation": rotation,
+                "facing": set_facing if set_facing is not None else facing_of(rotation),
+                "facing_set": set_facing is not None,
+            }
     return placements
+
+
+def facing_option(options) -> tuple[float, float] | None:
+    """The direction set for the device of a device card (device_facing: the angle on
+    the floor in degrees, as Godot turns around y: 0 faces +z, 90 faces +x), None if
+    none is set and the card's own rotation tells."""
+    angle = options.get("device_facing") if isinstance(options, dict) else None
+    if isinstance(angle, bool) or not isinstance(angle, (int, float)) or not math.isfinite(angle):
+        return None
+    radians = math.radians(angle)
+    return (math.sin(radians), math.cos(radians))
 
 
 # mmWave sensors
@@ -276,31 +323,52 @@ def discover_mmwave(plan: dict, devices: list[dict]) -> list[dict]:
     for device in devices:
         device_id = str(device["id"])
         placement = placed.get(device_id)
-        if placement is None:
+        found = mmwave_entities(device)
+        if placement is None or found is None:
             continue
-
-        presence = []
-        coordinates: dict[int, dict[str, str]] = {}
-        for entity in device.get("entities") or []:
-            entity_id = str(entity.get("id", ""))
-            domain, _, object_id = entity_id.partition(".")
-            if domain == "binary_sensor" and entity.get("device_class") in PRESENCE_CLASSES:
-                presence.append(entity_id)
-            elif domain == "sensor":
-                match = TARGET_COORDINATE.search(object_id)
-                if match:
-                    coordinates.setdefault(int(match.group(1)), {})[match.group(2)] = entity_id
-
-        targets = {n: (c["x"], c["y"]) for n, c in sorted(coordinates.items()) if "x" in c and "y" in c}
-        base = {
+        kind, entities = found
+        sensors.append({
             "device_id": device_id,
             "name": str(device.get("name") or device_id),
             "position": placement["position"],
-            "facing": facing_of(placement["rotation"]),
-        }
-        if targets:
-            sensors.append({**base, "kind": "targets", "entities": targets})
-        elif presence:
-            sensors.append({**base, "kind": "presence", "entities": presence})
+            "facing": placement["facing"],
+            "kind": kind,
+            "entities": entities,
+        })
 
     return sensors
+
+
+def unplaced_mmwave(plan: dict, devices: list[dict]) -> list[dict]:
+    """The mmWave sensors not placed in the floor plan, to tell in the debug view and
+    the repairs: [{name, kind}], sorted by name."""
+    placed = placements(plan, devices)
+    result = []
+    for device in devices:
+        found = mmwave_entities(device)
+        if found is not None and str(device["id"]) not in placed:
+            result.append({"name": str(device.get("name") or device["id"]), "kind": found[0]})
+    return sorted(result, key=lambda sensor: sensor["name"].lower())
+
+
+def mmwave_entities(device: dict) -> tuple[str, Any] | None:
+    """("targets", {target number: (x entity, y entity)}) or ("presence", [entity
+    id]) if the device is an mmWave sensor, else None. See discover_mmwave."""
+    presence = []
+    coordinates: dict[int, dict[str, str]] = {}
+    for entity in device.get("entities") or []:
+        entity_id = str(entity.get("id", ""))
+        domain, _, object_id = entity_id.partition(".")
+        if domain == "binary_sensor" and entity.get("device_class") in PRESENCE_CLASSES:
+            presence.append(entity_id)
+        elif domain == "sensor":
+            match = TARGET_COORDINATE.search(object_id)
+            if match:
+                coordinates.setdefault(int(match.group(1)), {})[match.group(2)] = entity_id
+
+    targets = {n: (c["x"], c["y"]) for n, c in sorted(coordinates.items()) if "x" in c and "y" in c}
+    if targets:
+        return "targets", targets
+    if presence:
+        return "presence", presence
+    return None

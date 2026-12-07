@@ -36,6 +36,7 @@ from .localization.plan_edits import (
     PlanEditError,
     delete_door,
     edit_room,
+    KEEP_FACING,
     place_device,
     remove_device_card,
     save_door,
@@ -707,25 +708,60 @@ def handle_list_scanners(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """The Bluetooth scanners Bermuda measures distances to and where they are on the
-    floor plan, for placing them: {scanners: [{name, device_id, placed, hears}]}, see
-    discovery.scanner_list. hears: how many tracked devices it measures right now."""
+    """The Bluetooth scanners Bermuda measures distances to and the mmWave sensors, and
+    where they are on the floor plan, for placing them: {scanners: [{name, device_id,
+    placed, hears, mmwave: None or {kind, sees, targets, calibrated, mirrored}}]}, see
+    discovery.scanner_list. hears: how many tracked devices it measures right now;
+    sees: how many people the mmWave sensor sees right now (presence sensors: 1 if
+    someone is there). For sensors that track people, targets: [[x entity, y entity]]
+    for the page to show what they see live, calibrated: whether the tracking uses its
+    calibration, mirrored: whether that found its x reversed."""
 
     tracking: Tracking = hass.data[DOMAIN]["tracking"]
+    calibration: Calibration | None = hass.data[DOMAIN].get("calibration")
+    poses = calibration.mmwave_poses(tracking.mmwave_sensors) if calibration else {}
+
+    def number(entity_id: str) -> float | None:
+        state = hass.states.get(entity_id)
+        try:
+            value = float(state.state) if state is not None else math.nan
+        except ValueError:
+            return None
+        return value if math.isfinite(value) else None
 
     def hears(entity_ids: list[str]) -> int:
+        return sum(1 for entity_id in entity_ids if number(entity_id) is not None)
+
+    def sees(sensor: dict) -> int:
+        if sensor["kind"] == "presence":
+            return int(any(getattr(hass.states.get(entity_id), "state", None) == "on" for entity_id in sensor["entities"]))
+        # The LD2450 reports 0, 0 for a target it doesn't track.
         count = 0
-        for entity_id in entity_ids:
-            state = hass.states.get(entity_id)
-            try:
-                if state is not None and math.isfinite(float(state.state)):
-                    count += 1
-            except ValueError:
-                pass
+        for x_entity, y_entity in sensor["entities"].values():
+            x, y = number(x_entity), number(y_entity)
+            if x is not None and y is not None and (x or y):
+                count += 1
         return count
 
+    def mmwave(scanner: dict) -> dict | None:
+        sensor = scanner["mmwave"]
+        if not sensor:
+            return None
+        result = {"kind": sensor["kind"], "sees": sees(sensor)}
+        if sensor["kind"] == "targets":
+            pose = poses.get(scanner["device_id"])
+            result["targets"] = [list(pair) for _, pair in sorted(sensor["entities"].items())]
+            result["calibrated"] = pose is not None
+            result["mirrored"] = bool(pose and pose.get("mirrored"))
+        return result
+
     scanners = [
-        {**{key: value for key, value in scanner.items() if key != "targets"}, "hears": hears(scanner["targets"])}
+        {
+            **{key: value for key, value in scanner.items() if key not in ("targets", "mmwave")},
+            "hears": hears(scanner["targets"]),
+            "bluetooth": bool(scanner["targets"]),
+            "mmwave": mmwave(scanner),
+        }
         for scanner in tracking.scanner_list()
     ]
     connection.send_result(msg["id"], {"scanners": scanners})
@@ -740,6 +776,7 @@ POSITION_SCHEMA = vol.All([_coordinate], vol.Length(min=3, max=3))
         vol.Required("base_revision"): vol.All(int, vol.Range(min=0)),
         vol.Required("device_id"): str,
         vol.Required("position"): POSITION_SCHEMA,
+        vol.Optional("facing"): vol.Any(None, _coordinate),
     }
 )
 @websocket_api.require_admin
@@ -749,9 +786,10 @@ async def handle_place_device(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Place a device (a Bluetooth scanner) at [x, y, z]: its device card's marker
-    moves there, or it gets a card of its own. Result: {how: "card" | "marker"}. See
-    plan_edits.place_device."""
+    """Place a device (a Bluetooth scanner or an mmWave sensor) at [x, y, z]: its
+    device card's marker moves there, or it gets a card of its own. facing: the angle
+    on the floor it faces in degrees, null for the way its card faces, left out to
+    keep it. Result: {how: "card" | "marker"}. See plan_edits.place_device."""
 
     device = dr.async_get(hass).async_get(msg["device_id"])
     if device is None:
@@ -760,7 +798,7 @@ async def handle_place_device(
     title = device.name_by_user or device.name or ""
 
     def edit(plan: dict) -> tuple[dict, Any]:
-        new, how = place_device(plan, device.id, msg["position"], title)
+        new, how = place_device(plan, device.id, msg["position"], title, msg.get("facing", KEEP_FACING))
         return new, {"how": how}
 
     await _async_edit_floor_plan(hass, connection, msg, edit)

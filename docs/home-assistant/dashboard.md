@@ -6,7 +6,7 @@ The integration adds the Immersive Home dashboard to Home Assistant's sidebar, a
 |---|---|
 | **Zones** | Draw and change [zones](/home-assistant/zones#drawing-zones). |
 | **Rooms** | Every room with who is in it and its area. [Edit a room](#editing-rooms): its name, area, walls and doors. |
-| **Scanners** | Your Bluetooth scanners, and [where they are](#placing-scanners). |
+| **Sensors** | Your Bluetooth scanners and mmWave sensors, and [where they are](#placing-sensors). |
 | **Calibration** | [Teach the tracking](#calibrating-the-tracking) how your scanners, walls and phones behave. |
 | **Heatmap** | [Where people spent their time](#heatmap). |
 | **Setup check** | What the tracking of phones and watches works with, live: the checklist, what each scanner and mmWave sensor reads, and the scanners, distances and guesses drawn on the plan. See [Checking the Setup](/getting-started/locating-devices#checking-the-setup). |
@@ -35,16 +35,18 @@ Below the rooms is the **Assign areas to placed devices** option, see [Assigning
 
 Changes are saved right away and reach the headsets at once. If a headset changes the home at the same time, the dashboard says so; try again. New rooms are made in the app, see [Room Setup](/getting-started/room-setup).
 
-## Placing Scanners
+## Placing Sensors
 
-The **Scanners** tab lists the Bluetooth scanners Bermuda measures distances to, and how many phones and watches each one hears now. Phones and watches are only located with [placed scanners](/getting-started/locating-devices#_2-place-your-scanners), and you can place them here instead of in the headset:
+The **Sensors** tab lists the Bluetooth scanners Bermuda measures distances to and the [mmWave sensors](/getting-started/locating-devices#mmwave-sensors), with how many phones and watches each scanner hears now and how many people each mmWave sensor sees. Phones and watches are only located with [placed scanners](/getting-started/locating-devices#_2-place-your-scanners), people only seen by placed mmWave sensors, and you can place them here instead of in the headset:
 
-![The Scanners tab: Bluetooth scanners placed on the floor plan, and the list with the room of each and how many phones it hears](/img/ha-page-scanners.webp)
+![The Sensors tab: Bluetooth scanners placed on the floor plan, and the list with the room of each and how many phones it hears](/img/ha-page-scanners.webp)
 
-- **Place a scanner:** select it in the list, then click on the plan where it is. Set its **Height above the floor** in the list, before or after.
+- **Place a sensor:** select it in the list, then click on the plan where it is. Set its **Height above the floor** in the list, before or after. mmWave sensors start at 1.6 m.
 - **Move it:** drag it on the plan.
-- **Its card in the app:** a scanner placed here without a device card gets a small card of its own in the app, at the same spot. A scanner that has a card in the app keeps its card where it hangs: the scanner moves away from it with the card's **Not at this card** marker, drawn on the plan with a dashed line to the card. **Back at its card** removes the marker again.
-- **Remove its card:** takes the scanner off the floor plan, in the headsets too.
+- **Turn an mmWave sensor:** a placed mmWave sensor is drawn with the area it covers, as the tracking takes it: ±60° and 5 m out of its front (6 m for target tracking), cut off at the walls. Select it, then drag the handle in front of it, type the angle in **Facing**, or use the turn buttons. A sensor whose card in the app looks down counts as mounted on the ceiling and covers 3 m around it; **On a wall instead** turns it onto a wall.
+- **See what it sees:** a selected target tracking sensor (LD2450) shows the people it sees right now as orange dots, where they are with the sensor placed and turned as drawn. Stand in front of it alone, then move and turn it until your dot is where you stand. For the exact position, [calibrate it](#mmwave-sensors) afterwards.
+- **Its card in the app:** a sensor placed here without a device card gets a small card of its own in the app, at the same spot, turned the way the sensor faces. A sensor that has a card in the app keeps its card where it hangs: the sensor moves away from it with the card's **Not at this card** marker, drawn on the plan with a dashed line to the card. **Back at its card** removes the marker again. An mmWave sensor turned here keeps that direction even when its card is turned in the app; **Face like its card** goes back to the card's direction.
+- **Remove its card:** takes the sensor off the floor plan, in the headsets too.
 
 Changes reach the headsets right away.
 
@@ -69,13 +71,13 @@ From 3 spots on, the tab shows the result:
 
 ### mmWave Sensors
 
-An mmWave sensor that tracks people as points, like the HLK-LD2450, reports where it sees someone relative to itself. Where that is on the plan depends on where its device card is placed and which way the card faces, which is rarely exact, and firmwares differ in which side is +x. The same spots calibrate it:
+An mmWave sensor that tracks people as points, like the HLK-LD2450, reports where it sees someone relative to itself. Where that is on the plan depends on where it is placed and which way it faces, which is rarely exact, and firmwares differ in which side is +x. The same spots calibrate it:
 
-1. Place the sensor's device card on the wall where the sensor hangs, facing into the room.
+1. Place the sensor on the wall where it hangs, facing into the room, on the [Sensors tab](#placing-sensors) or with its device card in the app.
 2. Record spots where the sensor sees you, with nobody else in front of it. Recording reads every placed sensor at each spot, so spots for your phone count too. To record for the sensors only, pick **None, mmWave sensors only** in **Device**.
 3. From 2 spots on, the tab shows how far the sensor is from its card and how far it is turned. From 3 spots that aren't in a line, it also tells whether its x axis is mirrored.
 
-On the plan, the grey wedge is where the card places the sensor, the green one where the spots put it; for the selected spot, squares show where the sensor saw you. A sensor whose spots disagree by more than 0.5 m isn't calibrated: one spot is probably wrong, delete it. Spots recorded before the card was moved more than 0.75 m or turned more than 30° are left out, so after moving a sensor, move its card and record new spots.
+On the plan, the grey wedge is where the card places the sensor, the green one where the spots put it; for the selected spot, squares show where the sensor saw you. A sensor whose spots disagree by more than 0.5 m isn't calibrated: one spot is probably wrong, delete it. Spots recorded before the sensor was moved more than 0.75 m or turned more than 30° are left out, so after moving a sensor, place it again and record new spots.
 
 ## Heatmap
 
